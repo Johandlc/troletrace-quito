@@ -1,0 +1,225 @@
+# TroleTrace CRM — afluencia de personas en el Trolebús de Quito
+
+[![CI](https://github.com/Johandlc/troletrace-quito/actions/workflows/ci.yml/badge.svg)](https://github.com/Johandlc/troletrace-quito/actions/workflows/ci.yml)
+
+Gestión del flujo de personas en las 35 paradas del corredor Trolebús (El Labrador ↔ Quitumbe).
+Te dice **a qué parada te conviene ir** para viajar más cómodo, cuánto tardas hasta **la estación El Labrador**,
+y permite administrar todos los datos guardados en **PostgreSQL**.
+
+Misma organización que [EcoTrace CRM](https://github.com/Johandlc/ecotrace-crm) (Spring Boot 4 · MVC por capas · SOLID ·
+package by feature · Flyway · Spring Security), reorganizada con **backend y frontend en carpetas separadas**.
+
+```
+troletrace/
+├── backend/            API Spring Boot 4 (Java 21+): REST + SOAP + APIs externas → PostgreSQL
+├── frontend/           React 19 + Vite: shadcn/ui, MUI, Mantine, Motion, Visx, three.js
+├── database/           crear-base.sql · simulacion-10000.sql · consultas-utiles.sql · pgadmin/servers.json · datos/
+├── scripts/            generar-seed.mjs (V2 de Flyway) · generar-simulacion-sql.mjs (10 000 registros)
+├── docker-compose.yml  (opcional) PostgreSQL 16 + pgAdmin 4
+├── Dockerfile          una sola imagen: Spring Boot sirve la API y el frontend compilado
+├── render.yaml         despliegue en Render (base + servicio web) con un clic
+└── .github/workflows/  CI: pruebas del backend contra PostgreSQL, pruebas del frontend y build de Docker
+```
+
+## Ejecutar en tu Mac
+
+Requisitos: **JDK 21 o superior** (tu JDK 25 sirve), **PostgreSQL** + **pgAdmin 4**, **Node 20+**. Maven viene en el wrapper (`./mvnw`).
+
+1. **Crear la base** (una vez). En pgAdmin 4: clic derecho sobre tu servidor PostgreSQL → *Query Tool* → abre
+   `database/crear-base.sql` → ▶. O en la terminal: `psql -U postgres -f database/crear-base.sql`
+2. **Conectar pgAdmin 4 a la base del proyecto**: *Register → Server…*
+   - General → Name: `TroleTrace`
+   - Connection → Host `localhost` · Port `5432` · Maintenance database `troletrace` · Username `troletrace` · Password `troletrace`
+   (o *Tools → Import/Export Servers* con `database/pgadmin/servers.json`).
+3. **Backend** (perfil `dev`: Flyway crea las tablas, carga paradas/rutas/unidades y genera la simulación de 10 000 registros):
+   ```bash
+   cd backend && ./mvnw spring-boot:run
+   ```
+   Variables opcionales: `DB_URL`, `DB_USER`, `DB_PASSWORD`, `TROLETRACE_ADMIN_PASSWORD`, `SENSORES_API_URL`.
+4. **Frontend** (otra terminal; el proxy de Vite manda `/api` y `/ws` al puerto 8080):
+   ```bash
+   cd frontend && npm install && npm run dev      # http://localhost:5173
+   ```
+5. **Pruebas del backend** (usan la base `troletrace_test`, que se limpia en cada corrida): `cd backend && ./mvnw test`
+
+Cuentas de prueba (perfil dev y modo local): `admin / Admin123!` (Administrador) y `usuario / Usuario123!` (Usuario).
+
+### Roles
+
+Hay que iniciar sesión para entrar. Cada rol ve sólo lo suyo, y el backend lo exige en cada endpoint
+(`SeguridadConfig`), no sólo el menú:
+
+| | Usuario | Administrador |
+|---|---|---|
+| Inicio, ¿A qué parada voy?, Corredor 3D, Rutas y tiempos | ✓ | ✓ |
+| Flujo de personas (curva, mapa de calor, paradas más llenas, clima) | ✓ | ✓ |
+| Alertas de congestión y registros de afluencia | – | ✓ |
+| Simulación de 10 000 registros | – | ✓ |
+| Integraciones REST externas y servicio SOAP | – | ✓ |
+| Tablas (CRUD), auditoría y usuarios | – | ✓ |
+
+### Uso fácil
+
+- **Buscador de paradas** (botón del menú o `Ctrl+K` / `⌘K`): escribe el nombre y planifica o mírala en 3D.
+- **Tus paradas**: marca con ★ las que usas; el Inicio muestra su estado actual.
+- **Bienvenida** de tres pasos la primera vez que entra cada cuenta.
+- **Celular**: barra de navegación inferior; el Inicio usa una imagen del mapa en vez del 3D para ahorrar batería.
+- **Conteo en campo** (ADMIN): contador grande con + / −, parada más cercana por GPS; se guarda como afluencia MANUAL.
+- **Importar CSV** (ADMIN, Tablas › Afluencia): columnas `codigo` (o `parada`), `fecha_hora`, `personas`, opcionales `ingresos`, `salidas`, `sentido`.
+- Las pantallas se descargan al abrirlas (carga inicial más rápida).
+- **Crear cuenta**: cualquier pasajero se registra desde el login (`POST /api/v1/auth/registro`) y queda con rol USUARIO.
+- **Favoritas y avisos en PostgreSQL** (tablas `parada_favorita` y `aviso`): siguen a la cuenta en cualquier dispositivo.
+  Un aviso ("avísame cuando Solanda baje del 40 %, de 06:30 a 08:30") muestra una notificación del sistema.
+- **Datos en vivo** con Server-Sent Events (`GET /api/v1/eventos`): cada conteo nuevo (CRUD, campo, CSV, SOAP, sensores
+  o simulación) actualiza las pantallas abiertas al instante, sin preguntar cada 30 s.
+- **Predicción con historia real**: si hay 3 o más conteos reales a esa hora en las últimas 8 semanas (mismo tipo de día),
+  el planificador usa su promedio (`HISTORICO_REAL`); si no, el modelo. La tarjeta de la parada dice de dónde sale el dato.
+- **Reportes** (ADMIN): afluencia por parada, hora y fuente en un rango de fechas (`GET /api/v1/reportes/afluencia`),
+  descargable en Excel y PDF.
+- **App instalable** (PWA) en el celular y **modo oscuro** (claro, oscuro o según el sistema).
+
+API: un `USUARIO` sólo puede hacer GET a `/api/v1/movilidad/**`, `paradas`, `rutas`, `unidades`, `clima` y
+`/simulaciones/{id}/serie`; todo lo demás responde 403. La migración `V3__roles_admin_usuario.sql` convierte los
+antiguos OPERADOR/LECTOR en USUARIO.
+Swagger UI: http://localhost:8080/swagger-ui.html · WSDL: http://localhost:8080/ws/afluencia?wsdl
+
+> Sin backend, el frontend arranca en **modo local**: usa los mismos datos y el mismo modelo (`frontend/src/lib/modelo.js`)
+> y genera los 10 000 registros en el navegador. Sirve para demostrar la interfaz; los cambios no se guardan.
+
+## Base de datos (PostgreSQL) — todas las tablas con CRUD
+
+| Tabla | Contenido | CRUD REST | Pantalla |
+|---|---|---|---|
+| `parada` | 35 paradas: código, tipo, orden norte→sur, coordenadas, km desde El Labrador, capacidad, sector | `/api/v1/paradas` | Administración › Paradas |
+| `ruta` | Circuitos C1, C2, C4, C6: origen, destino, frecuencia, horario, velocidad, color | `/api/v1/rutas` | Administración › Rutas |
+| `unidad` | 46 trolebuses eléctricos: estado, ruta, parada actual, ocupación | `/api/v1/unidades` | Administración › Unidades |
+| `afluencia` | Personas esperando por parada y hora, sentido, fuente (SIMULACION, SOAP, API_EXTERNA, MANUAL) | `/api/v1/afluencias` (paginado) | Administración › Afluencia |
+| `alerta` | Congestión ≥ 95 % (simulación) u ≥ 85 % (SOAP) | `/api/v1/alertas` | Flujo + Administración |
+| `lectura_clima` | Clima de Quito traído de Open-Meteo | `/api/v1/clima` | Integraciones + Administración |
+| `simulacion` | Lotes de simulación (cantidad, semilla, duración) | `/api/v1/simulaciones` | Simulación + Administración |
+| `actividad` | Auditoría: quién cambió qué | `/api/v1/auditoria/actividad` | Administración › Auditoría |
+| `usuario` | Usuarios con BCrypt y roles ADMIN / USUARIO | `/api/v1/usuarios` | Administración › Usuarios |
+| `parada_favorita` | Paradas con ★ de cada usuario (máx. 8) | `/api/v1/favoritas` (ADMIN) · `/favoritas/mias` (cada usuario) | Inicio + Administración › Favoritas |
+| `aviso` | "Avísame bajo X %" por parada y franja horaria | `/api/v1/avisos` (ADMIN) · `/avisos/mios` (cada usuario) | Inicio + Administración › Avisos |
+
+Cada CRUD expone `GET` (lista), `GET /{id}`, `POST`, `PUT /{id}`, `PATCH /{id}` y `DELETE /{id}`.
+Migraciones Flyway: `V1__esquema_trolebus.sql` (esquema), `V2__datos_base_trolebus.sql` (generada por `node scripts/generar-seed.mjs`),
+`V3__roles_admin_usuario.sql` y `V4__favoritas_avisos.sql`.
+
+## Arquitectura MVC + SOLID (backend)
+
+```
+backend/src/main/java/edu/uio/troletrace
+├── TroleTraceApplication.java
+├── config/          JpaConfig, OpenApiConfig, WebConfig (CORS), DatosDemoSeeder (simulación inicial)
+├── shared/          exception (GlobalExceptionHandler), response (ApiResponse, Pagina), enums, model, util (Geo, Aleatorio)
+├── usuario/         login por sesión + CSRF, roles, CRUD de usuarios (igual que EcoTrace)
+├── auditoria/       actividad (CRUD)
+├── parada/ ruta/ unidad/ afluencia/ alerta/ clima/ simulacion/
+│                    controller → service (interfaz) → serviceImpl → repository · model · dto · mapper
+├── simulacion/rules ModeloDemanda (curva de demanda por sector y hora)
+├── movilidad/       estado del corredor, recomendación de parada, tiempo a El Labrador, mapa de calor
+│   └── rules/       ModeloViaje (velocidad, detenciones, espera, costo de comodidad)
+└── integracion/
+    ├── externa/     REST: openmeteo (clima real) · sensores (conteos de personas) + simulador del proveedor
+    └── soap/        afluencia: endpoint SOAP 1.1 /ws/afluencia (RegistrarAfluencia, ConsultarParada) · comun/SoapXml
+```
+
+| Capa | Responsabilidad | Principio |
+|---|---|---|
+| `controller` | HTTP (rutas, `@Valid`, códigos de estado) | S |
+| `service` (interfaz) | Contrato de negocio | D · O · I |
+| `service/*Impl` | Reglas y transacciones, sin HTTP | S |
+| `repository` | Spring Data JPA / JdbcTemplate sobre PostgreSQL | D |
+| `model` · `dto` · `mapper` | Entidad, contrato JSON y conversión | S |
+| `rules` | Fórmulas puras (sin Spring), probadas con JUnit | S |
+
+El frontend separa **vistas** (`pages/`), **estado** (`store.jsx`) y **acceso a datos** (`api/`: `http.js` REST/SOAP, `local.js` modo local).
+
+## REST y SOAP
+
+**REST interna** (`/api/v1`, respuestas `{ success, message, data }`):
+`GET /movilidad/estado?minuto=450&destinoId=1` · `GET /movilidad/recomendacion?origenId=28` · `GET /movilidad/mapa-calor` ·
+`POST /simulaciones/ejecutar {"cantidad":10000}` · `POST /integracion/externa/sensores/sincronizar` · `POST /integracion/externa/clima/sincronizar`.
+
+**APIs externas (REST)**:
+- [Open-Meteo](https://open-meteo.com/) — clima real de Quito, sin API key. La lluvia aumenta la espera (+15 %) y reduce la velocidad (−10 %).
+- **Proveedor de sensores de conteo (de prueba)** — `GET {SENSORES_API_URL}/conteos`. No existe una API pública con el
+  conteo de personas en las paradas del Trolebús, así que responde un **proveedor de prueba** dentro del backend
+  (`/simulador/sensores/v1`, "Contadores Andinos", ficticio). El cliente REST es real: para un proveedor de verdad basta
+  `SENSORES_API_URL=https://…` y `SENSORES_SIMULADOR=false`. La API externa real del proyecto es Open-Meteo.
+
+**SOAP 1.1 para introducir datos** — `POST /ws/afluencia` (contrato `backend/src/main/resources/wsdl/afluencia-trolebus.wsdl`).
+Valida el sobre contra el XSD del WSDL, guarda en `afluencia` con fuente `SOAP` y abre una alerta si la parada se satura.
+
+```bash
+curl -u admin:Admin123! -H 'Content-Type: text/xml' -H 'SOAPAction: "urn:troletrace:afluencia:v1/RegistrarAfluencia"' \
+  http://localhost:8080/ws/afluencia -d '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:t="urn:troletrace:afluencia:v1">
+  <soap:Body><t:RegistrarAfluenciaRequest><t:codigoParada>TR-28</t:codigoParada><t:personasEspera>240</t:personasEspera><t:sentido>SN</t:sentido></t:RegistrarAfluenciaRequest></soap:Body></soap:Envelope>'
+```
+La pantalla **Integraciones › Servicio SOAP** arma y envía estos sobres desde la web.
+
+## Simulación con 10 000 datos
+
+- Al arrancar en `dev` (tabla vacía) o con **Simulación › Generar** / `POST /api/v1/simulaciones/ejecutar`.
+- También como SQL puro para pgAdmin: `database/simulacion-10000.sql` (regenerar con `node scripts/generar-simulacion-sql.mjs [cantidad] [semilla]`).
+- Grilla de 35 paradas × 286 instantes entre 05:30 y 23:00 = 10 000 registros. Modelo (supuestos, no datos oficiales):
+  pico de la mañana ~07:15 desde el **sur** hacia el norte, pico de la tarde ~18:15 desde el **norte y centro**,
+  repunte del Centro Histórico al mediodía, más gente en terminales y estaciones de integración, ruido log-normal y
+  semilla determinista (mismo resultado en Java y en JavaScript: `Aleatorio.java` = `aleatorio()` de `modelo.js`).
+
+## Cómo se recomienda la parada
+
+Para cada parada a ≤ 1,3 km de ti: caminata (80 m/min × 1,25 de rodeo) + espera (media frecuencia, más si la parada pasa
+del 100 %) + viaje (km / velocidad comercial 25 km/h, −20 % en hora pico, −10 % con lluvia, + 0,28 min por parada
+intermedia). Se elige la de menor **costo = minutos totales + 0,12 × ocupación de la parada + 0,08 × carga estimada del trole**.
+
+## Diseño
+
+Colores de la bandera de Quito: rojo Pantone 185 C `#E4002B` y azul Pantone 281 C `#00205B`, con el oro `#E7CD54` del
+escudo como acento. El logo es **original** (franjas de la bandera, el Pichincha y un trolebús con sus troles); no usa el
+escudo de la ciudad ni el logotipo oficial del Trolebús. Tipografías: Bricolage Grotesque (títulos) y Public Sans (texto).
+
+Frontend: React 19 + Vite, **Tailwind CSS v4** en todas las pantallas (componentes estilo shadcn/ui con Radix), MUI DataGrid
+para los CRUD, Mantine (selects, línea de tiempo, notificaciones), Motion (transiciones entre páginas, entrada del inicio,
+contadores animados, parallax), Visx (gráficos) y **three.js** (React Three Fiber + drei + postprocesado).
+
+- **Inicio** (`/#/inicio`): portada con Quito en 3D de fondo, estado del corredor en vivo, barras por parada y accesos.
+- **Corredor en 3D** (`/#/corredor-3d`): Quito real a escala (1 unidad = 100 m). Relieve del modelo de elevación (Pichincha,
+  Panecillo, quebrada del Machángara) con exageración vertical ×1,35; suelo con calles, parques y ríos de OpenStreetMap y
+  sombreado del relieve; edificios del corredor según sus huellas en OSM (agrupados en celdas de 25 m, altura por pisos o
+  zona); trazado real de los dos sentidos del trole de El Labrador a Quitumbe; columnas por parada = gente esperando;
+  luz del sol según la hora (Quito está en la línea ecuatorial), vuelo de cámara de entrada y modo "seguir un trole".
+
+Los recursos del mapa están en `frontend/public/quito/` (`altura.png`, `mapa.jpg`, `edificios.bin`) y la geometría del
+corredor en `database/datos/paradas-trolebus.json`.
+
+## Fuentes y límites de los datos
+
+- Paradas (35) y trazado del corredor: **OpenStreetMap** (relaciones de los circuitos del Trolebús, vía Overpass API),
+  © colaboradores de OpenStreetMap, licencia ODbL. Circuitos C1, C2, C4 y C6 según prensa local (2025).
+- Relieve: AWS Terrain Tiles (Mapzen; fuentes SRTM/Copernicus). Clima: Open-Meteo.
+- Flota: 46 unidades eléctricas (Teleamazonas, mayo 2025); modelos ilustrativos.
+- Afluencia: **simulada**. No hay datos abiertos por parada; reemplázala con conteos reales por SOAP o con la API de sensores.
+
+## Pruebas y CI
+
+```bash
+cd backend && ./mvnw test        # JUnit + MockMvc contra PostgreSQL (base troletrace_test)
+cd frontend && npm test          # Vitest: modelo (mismos números que el backend), roles, flota 3D, CSV
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) corre ambas en cada push y además construye la imagen Docker.
+Las pruebas del modelo en JavaScript repiten las de `AleatorioTest.java` y `ModelosTest.java`: el modo local usa el mismo
+modelo que el backend, y si alguien cambia uno sin el otro, la CI falla.
+
+## Publicar en internet (Render)
+
+1. Entra a [render.com](https://render.com) con tu cuenta de GitHub.
+2. **New + → Blueprint** → elige `Johandlc/troletrace-quito`. Render lee `render.yaml` y crea la base PostgreSQL y el
+   servicio web (Docker).
+3. Al terminar, la clave del administrador está en el servicio → **Environment** → `TROLETRACE_ADMIN_PASSWORD`
+   (usuario `admin`). Los pasajeros se registran desde la pantalla de login.
+
+El plan gratis de Render apaga el servicio tras 15 minutos sin uso (el primer acceso tarda ~1 minuto) y la base gratis
+dura 30 días. Con Docker en cualquier otro servidor: `docker build -t troletrace .` y las variables de `application-prod.properties`.

@@ -1,0 +1,18 @@
+# Backend
+backend/target/
+*.class
+*.log
+# Frontend
+frontend/node_modules/
+frontend/dist/
+# IDE / SO
+.idea/
+*.iml
+.vscode/
+.DS_Store
+.env
+# Paquetes y copias locales
+*.zip
+logs/
+troletrace-quito/
+frontend/dev-dist/

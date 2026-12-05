@@ -1,0 +1,8 @@
+**/node_modules
+frontend/dist
+backend/target
+.git
+.github
+*.zip
+logs
+**/.DS_Store

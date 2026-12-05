@@ -1,0 +1,93 @@
+// Fachada de datos: usa el backend Spring Boot (REST + SOAP) si responde; si no, el modo local.
+// Las vistas sólo conocen esta fachada (separación tipo MVC: vista → api → backend/local).
+import { http, soap, detectarBackend } from './http'
+import { localApi } from './local'
+
+const RUTAS = { paradas: 'paradas', rutas: 'rutas', unidades: 'unidades', afluencias: 'afluencias', alertas: 'alertas', clima: 'clima', simulaciones: 'simulaciones', actividad: 'auditoria/actividad', usuarios: 'usuarios', favoritas: 'favoritas', avisos: 'avisos' }
+
+// El modo local (sin backend) existe para desarrollar y para la demo con `npm run dev`.
+// En un build de producción la SPA la sirve Spring Boot, así que si el backend no responde se muestra el error.
+export const MODO_LOCAL_PERMITIDO = import.meta.env.DEV || import.meta.env.VITE_MODO_LOCAL === 'true'
+const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v != null && v !== '')).toString()
+
+export const api = {
+  modo: 'local',
+  portada: null,
+  async init() {
+    this.portada = await detectarBackend()
+    if (!this.portada && !MODO_LOCAL_PERMITIDO) throw new Error('No se pudo conectar con el servidor de TroleTrace. Intenta de nuevo en unos segundos.')
+    this.modo = this.portada ? 'api' : 'local'
+    if (this.modo === 'local') localApi.init()
+    return this.modo
+  },
+  get remoto() { return this.modo === 'api' },
+
+  // ---- sesión (sólo modo API)
+  login: (username, password) => http.post('/auth/login', { username, password }),
+  logout: () => http.post('/auth/logout'),
+  sesion: () => http.get('/auth/me'),
+  registro: (datos) => http.post('/auth/registro', datos),
+
+  // ---- lo "mío": favoritas y avisos de la cuenta (PostgreSQL; en modo local, este navegador)
+  favoritas() { return this.remoto ? http.get('/favoritas/mias') : Promise.resolve(localApi.favoritas()) },
+  agregarFavorita(paradaId) { return this.remoto ? http.post('/favoritas/mias', { paradaId }) : Promise.resolve(localApi.agregarFavorita(paradaId)) },
+  quitarFavorita(paradaId) { return this.remoto ? http.del(`/favoritas/mias/${paradaId}`) : Promise.resolve(localApi.quitarFavorita(paradaId)) },
+  avisos() { return this.remoto ? http.get('/avisos/mios') : Promise.resolve(localApi.avisos()) },
+  crearAviso(d) { return this.remoto ? http.post('/avisos/mios', d) : Promise.resolve(localApi.crearAviso(d)) },
+  actualizarAviso(id, d) { return this.remoto ? http.patch(`/avisos/mios/${id}`, d) : Promise.resolve(localApi.actualizarAviso(id, d)) },
+  eliminarAviso(id) { return this.remoto ? http.del(`/avisos/mios/${id}`) : Promise.resolve(localApi.eliminarAviso(id)) },
+  avisoEnviado(id) { return this.remoto ? http.post(`/avisos/mios/${id}/enviado`) : Promise.resolve(localApi.actualizarAviso(id, { ultimoEnvio: Date.now() })) },
+
+  // ---- reportes (ADMIN)
+  reporte(desde, hasta, fuente) { return this.remoto ? http.get(`/reportes/afluencia?${qs({ desde, hasta, fuente })}`) : Promise.resolve(localApi.reporte(desde, hasta, fuente)) },
+
+  /** Datos en vivo: llama a `alCambiar` cuando llega afluencia nueva. Devuelve la función para desconectarse. */
+  escuchar(alCambiar, alEstado) {
+    if (!this.remoto) return localApi.escuchar(alCambiar, alEstado)
+    let fuente; let cerrado = false; let reintento
+    const abrir = () => {
+      fuente = new EventSource('/api/v1/eventos', { withCredentials: true })
+      fuente.addEventListener('hola', () => alEstado?.('vivo'))
+      fuente.addEventListener('datos', (e) => { try { alCambiar(JSON.parse(e.data)) } catch { alCambiar({}) } })
+      fuente.onerror = () => {
+        alEstado?.('reconectando')
+        fuente.close()
+        if (!cerrado) reintento = setTimeout(abrir, 5000)
+      }
+    }
+    abrir()
+    return () => { cerrado = true; clearTimeout(reintento); fuente?.close() }
+  },
+
+  // ---- movilidad (público)
+  estado(minuto, destinoId) {
+    return this.remoto ? http.get(`/movilidad/estado?${qs({ minuto, destinoId })}`) : Promise.resolve(localApi.estado(minuto, destinoId))
+  },
+  recomendacion(p) {
+    return this.remoto ? http.get(`/movilidad/recomendacion?${qs(p)}`) : Promise.resolve(localApi.recomendacion(p))
+  },
+  mapaCalor() { return this.remoto ? http.get('/movilidad/mapa-calor') : Promise.resolve(localApi.mapaCalor()) },
+  resumen() { return this.remoto ? http.get('/movilidad/resumen') : Promise.resolve(localApi.resumen()) },
+
+  // ---- CRUD de todas las tablas
+  listar(col, params = {}) {
+    if (!this.remoto) return Promise.resolve(localApi.listar(col, params))
+    const q = col === 'afluencias' ? `?${qs(params)}` : ''
+    return http.get(`/${RUTAS[col]}${q}`)
+  },
+  crear(col, d) { return this.remoto ? http.post(`/${RUTAS[col]}`, d) : Promise.resolve(localApi.crear(col, d)) },
+  actualizar(col, id, d) { return this.remoto ? http.patch(`/${RUTAS[col]}/${id}`, d) : Promise.resolve(localApi.actualizar(col, id, d)) },
+  eliminar(col, id) { return this.remoto ? http.del(`/${RUTAS[col]}/${id}`) : Promise.resolve(localApi.eliminar(col, id)) },
+
+  // ---- simulación
+  ejecutarSimulacion(b) { return this.remoto ? http.post('/simulaciones/ejecutar', b) : Promise.resolve(localApi.ejecutarSimulacion(b)) },
+  serie(id, paso = 15) { return this.remoto ? http.get(`/simulaciones/${id}/serie?paso=${paso}`) : Promise.resolve(localApi.serie(id, paso)) },
+
+  // ---- integraciones: REST externas y SOAP
+  sincronizarClima() { return this.remoto ? http.post('/integracion/externa/clima/sincronizar') : localApi.sincronizarClima() },
+  sincronizarSensores() { return this.remoto ? http.post('/integracion/externa/sensores/sincronizar') : Promise.resolve(localApi.sincronizarSensores()) },
+  soap(xml, accion) {
+    if (!this.remoto) return Promise.reject(new Error('El servicio SOAP vive en el backend: arranca Spring Boot (./mvnw spring-boot:run) para usarlo.'))
+    return soap(xml, accion)
+  },
+}

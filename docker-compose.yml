@@ -1,0 +1,26 @@
+# Opcional: PostgreSQL 16 + pgAdmin 4 en contenedores (si no los tienes instalados en tu Mac).
+#   docker compose up -d
+#   pgAdmin 4 → http://localhost:5050  (admin@troletrace.ec / admin) — el servidor "TroleTrace (Docker)" ya aparece registrado.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: troletrace
+      POSTGRES_PASSWORD: troletrace
+      POSTGRES_DB: troletrace
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./database/docker-init.sql:/docker-entrypoint-initdb.d/01-test.sql:ro
+  pgadmin:
+    image: dpage/pgadmin4
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@troletrace.ec
+      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_SERVER_JSON_FILE: /pgadmin4/servers.json
+    ports: ["5050:80"]
+    volumes:
+      - ./database/pgadmin/servers.json:/pgadmin4/servers.json:ro
+    depends_on: [postgres]
+volumes:
+  pgdata:

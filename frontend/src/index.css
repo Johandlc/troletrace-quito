@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+/* Tokens TroleTrace — colores de la bandera de Quito (rojo Pantone 185 C, azul Pantone 281 C) + oro del escudo */
+@theme {
+  --color-quito-azul: #00205B;
+  --color-quito-azul-700: #0A2F78;
+  --color-quito-azul-500: #2F5FB3;
+  --color-quito-rojo: #E4002B;
+  --color-quito-rojo-600: #C10025;
+  --color-quito-oro: #E7CD54;
+  --color-cielo: #DCE6F5;
+  --color-papel: #F6F8FC;
+  --color-tinta: #0E1A38;
+  --color-pizarra: #4A5675;
+  --color-linea: #D5DDEB;
+
+  --color-nivel-baja: #3D7BD9;
+  --color-nivel-media: #E3B505;
+  --color-nivel-alta: #F07D1A;
+  --color-nivel-critica: #E4002B;
+
+  --font-display: "Bricolage Grotesque Variable", "Public Sans Variable", system-ui, sans-serif;
+  --font-sans: "Public Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* Variables shadcn/ui (cssVariables: true) */
+:root {
+  --background: #F6F8FC;
+  --foreground: #0E1A38;
+  --primary: #00205B;
+  --primary-foreground: #ffffff;
+  --destructive: #E4002B;
+  --muted: #EEF2F9;
+  --muted-foreground: #4A5675;
+  --border: #D5DDEB;
+  --ring: #E7CD54;
+  --radius: 0.9rem;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, .display { font-family: var(--font-display); letter-spacing: -0.02em; }
+:focus-visible { outline: 3px solid var(--color-quito-oro); outline-offset: 2px; border-radius: 6px; }
+.tabular { font-variant-numeric: tabular-nums; }
+.scroll-fino { scrollbar-width: thin; scrollbar-color: #b8c4dc transparent; }
+
+@keyframes latido { 0%, 100% { transform: scale(1); opacity: .55 } 50% { transform: scale(1.9); opacity: 0 } }
+.latido { animation: latido 1.8s ease-out infinite; transform-origin: center; transform-box: fill-box; }
+@media (prefers-reduced-motion: reduce) { .latido { animation: none; } }
+
+/* ---------------------------------------------------------------- modo oscuro
+   Los tokens de Tailwind son variables CSS: basta con redefinirlos bajo .dark. Unas pocas utilidades
+   "fijas" (bg-white, text-quito-azul) se ajustan aquí para que el contraste siga siendo AA. */
+.dark {
+  color-scheme: dark;
+  --color-papel: #0B1426;
+  --color-tinta: #E6ECF8;
+  --color-pizarra: #A6B3CF;
+  --color-linea: #27365A;
+  --color-cielo: #1B2846;
+  --background: #0B1426;
+  --foreground: #E6ECF8;
+  --muted: #16213A;
+  --muted-foreground: #A6B3CF;
+  --border: #27365A;
+}
+.dark .bg-white { background-color: #111D36; }
+.dark .bg-white\/85, .dark .bg-white\/90, .dark .bg-white\/95 { background-color: rgb(17 29 54 / 0.92); }
+.dark .text-quito-azul { color: #AFC5F5; }
+.dark .text-quito-azul-500 { color: #8FB0F2; }
+.dark .bg-quito-oro.text-quito-azul, .dark .bg-quito-oro .text-quito-azul, .dark .bg-quito-oro { color: #00205B; }
+.dark .hover\:bg-cielo\/50:hover, .dark .hover\:bg-cielo:hover, .dark .hover\:bg-white:hover { background-color: #1B2846; }
+.dark .bg-\[\#FCDDE3\] { background-color: #3A1220; }
+.dark .scroll-fino { scrollbar-color: #33446b transparent; }
+.dark .MuiDataGrid-root .MuiDataGrid-columnHeaders { background: #16213A !important; }

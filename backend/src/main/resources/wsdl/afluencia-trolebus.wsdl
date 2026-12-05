@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Contrato SOAP 1.1 (document/literal) para INTRODUCIR datos de afluencia en TroleTrace.
+  Lo usan los contadores/torniquetes de las paradas o cualquier sistema de terceros.
+    RegistrarAfluencia : guarda una lectura (personas esperando) en PostgreSQL y devuelve ocupación y nivel
+    ConsultarParada    : devuelve el estado actual de una parada y los minutos hasta El Labrador
+  Errores: soap:Fault con detalle ErrorTrolebus (codigo, mensaje).
+-->
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                  xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                  xmlns:tns="urn:troletrace:afluencia:v1"
+                  targetNamespace="urn:troletrace:afluencia:v1"
+                  name="AfluenciaTrolebus">
+
+  <wsdl:types>
+    <xs:schema targetNamespace="urn:troletrace:afluencia:v1" elementFormDefault="qualified">
+      <xs:simpleType name="Sentido">
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="SN"/>
+          <xs:enumeration value="NS"/>
+        </xs:restriction>
+      </xs:simpleType>
+      <xs:simpleType name="CodigoParada">
+        <xs:restriction base="xs:string">
+          <xs:minLength value="1"/>
+          <xs:maxLength value="12"/>
+        </xs:restriction>
+      </xs:simpleType>
+
+      <xs:element name="RegistrarAfluenciaRequest">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="codigoParada" type="tns:CodigoParada"/>
+            <xs:element name="fechaHora" type="xs:dateTime" minOccurs="0"/>
+            <xs:element name="personasEspera">
+              <xs:simpleType><xs:restriction base="xs:int"><xs:minInclusive value="0"/><xs:maxInclusive value="5000"/></xs:restriction></xs:simpleType>
+            </xs:element>
+            <xs:element name="ingresos" type="xs:nonNegativeInteger" minOccurs="0"/>
+            <xs:element name="salidas" type="xs:nonNegativeInteger" minOccurs="0"/>
+            <xs:element name="sentido" type="tns:Sentido" minOccurs="0"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+
+      <xs:element name="RegistrarAfluenciaResponse">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="idRegistro" type="xs:long"/>
+            <xs:element name="parada" type="xs:string"/>
+            <xs:element name="ocupacionPct" type="xs:int"/>
+            <xs:element name="nivel" type="xs:string"/>
+            <xs:element name="alertaGenerada" type="xs:boolean"/>
+            <xs:element name="mensaje" type="xs:string"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+
+      <xs:element name="ConsultarParadaRequest">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="codigoParada" type="tns:CodigoParada"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+
+      <xs:element name="ConsultarParadaResponse">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="codigoParada" type="xs:string"/>
+            <xs:element name="nombre" type="xs:string"/>
+            <xs:element name="personasEspera" type="xs:int"/>
+            <xs:element name="ocupacionPct" type="xs:int"/>
+            <xs:element name="nivel" type="xs:string"/>
+            <xs:element name="minutosAlLabrador" type="xs:decimal"/>
+            <xs:element name="fuente" type="xs:string"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+
+      <xs:element name="ErrorTrolebus">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="codigo" type="xs:string"/>
+            <xs:element name="mensaje" type="xs:string"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:schema>
+  </wsdl:types>
+
+  <wsdl:message name="RegistrarAfluenciaEntrada"><wsdl:part name="parameters" element="tns:RegistrarAfluenciaRequest"/></wsdl:message>
+  <wsdl:message name="RegistrarAfluenciaSalida"><wsdl:part name="parameters" element="tns:RegistrarAfluenciaResponse"/></wsdl:message>
+  <wsdl:message name="ConsultarParadaEntrada"><wsdl:part name="parameters" element="tns:ConsultarParadaRequest"/></wsdl:message>
+  <wsdl:message name="ConsultarParadaSalida"><wsdl:part name="parameters" element="tns:ConsultarParadaResponse"/></wsdl:message>
+  <wsdl:message name="ErrorTrolebusMensaje"><wsdl:part name="detalle" element="tns:ErrorTrolebus"/></wsdl:message>
+
+  <wsdl:portType name="AfluenciaPortType">
+    <wsdl:operation name="RegistrarAfluencia">
+      <wsdl:input message="tns:RegistrarAfluenciaEntrada"/>
+      <wsdl:output message="tns:RegistrarAfluenciaSalida"/>
+      <wsdl:fault name="ErrorTrolebus" message="tns:ErrorTrolebusMensaje"/>
+    </wsdl:operation>
+    <wsdl:operation name="ConsultarParada">
+      <wsdl:input message="tns:ConsultarParadaEntrada"/>
+      <wsdl:output message="tns:ConsultarParadaSalida"/>
+      <wsdl:fault name="ErrorTrolebus" message="tns:ErrorTrolebusMensaje"/>
+    </wsdl:operation>
+  </wsdl:portType>
+
+  <wsdl:binding name="AfluenciaSoapBinding" type="tns:AfluenciaPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="RegistrarAfluencia">
+      <soap:operation soapAction="urn:troletrace:afluencia:v1/RegistrarAfluencia"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+      <wsdl:fault name="ErrorTrolebus"><soap:fault name="ErrorTrolebus" use="literal"/></wsdl:fault>
+    </wsdl:operation>
+    <wsdl:operation name="ConsultarParada">
+      <soap:operation soapAction="urn:troletrace:afluencia:v1/ConsultarParada"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+      <wsdl:fault name="ErrorTrolebus"><soap:fault name="ErrorTrolebus" use="literal"/></wsdl:fault>
+    </wsdl:operation>
+  </wsdl:binding>
+
+  <wsdl:service name="AfluenciaTrolebusService">
+    <wsdl:port name="AfluenciaPort" binding="tns:AfluenciaSoapBinding">
+      <soap:address location="http://localhost:8080/ws/afluencia"/>
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>

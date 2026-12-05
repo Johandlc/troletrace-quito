@@ -1,0 +1,24 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "TroleTrace (local)",
+      "Group": "TroleTrace",
+      "Host": "localhost",
+      "Port": 5432,
+      "MaintenanceDB": "troletrace",
+      "Username": "troletrace",
+      "SSLMode": "prefer",
+      "Comment": "Base del proyecto TroleTrace: afluencia del Trolebús de Quito. Clave: troletrace"
+    },
+    "2": {
+      "Name": "TroleTrace (Docker)",
+      "Group": "TroleTrace",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "troletrace",
+      "Username": "troletrace",
+      "SSLMode": "disable",
+      "Comment": "Usar sólo si levantaste docker-compose.yml (pgAdmin en http://localhost:5050)"
+    }
+  }
+}

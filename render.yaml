@@ -1,0 +1,30 @@
+# Despliegue en Render (https://render.com) con un clic: "New +" → "Blueprint" → elige este repositorio.
+# Crea la base PostgreSQL y el servicio web (Docker). La clave del administrador se genera sola:
+# la ves en el panel del servicio → Environment → TROLETRACE_ADMIN_PASSWORD.
+databases:
+  - name: troletrace-db
+    plan: free
+    databaseName: troletrace
+    user: troletrace
+
+services:
+  - type: web
+    name: troletrace
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/v1/auth/portada
+    envVars:
+      - key: TROLETRACE_PROFILE
+        value: prod
+      - key: TROLETRACE_ADMIN_PASSWORD
+        generateValue: true
+      - key: DB_HOST
+        fromDatabase: { name: troletrace-db, property: host }
+      - key: DB_PORT
+        fromDatabase: { name: troletrace-db, property: port }
+      - key: DB_NAME
+        fromDatabase: { name: troletrace-db, property: database }
+      - key: DB_USER
+        fromDatabase: { name: troletrace-db, property: user }
+      - key: DB_PASSWORD
+        fromDatabase: { name: troletrace-db, property: password }
