@@ -81,5 +81,10 @@ class CuentaUsuarioTest {
                         .with(user("admin").roles("ADMIN")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.porParada.length()").value(35));
+        // con filtro de fuente
+        mvc.perform(get("/api/v1/reportes/afluencia").param("desde", "2026-12-01").param("hasta", "2026-12-05").param("fuente", "MANUAL")
+                        .with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fuente").value("MANUAL"));
     }
 }

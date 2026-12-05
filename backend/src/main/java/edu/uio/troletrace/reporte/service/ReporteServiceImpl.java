@@ -50,7 +50,7 @@ public class ReporteServiceImpl implements ReporteService {
                        COALESCE(AVG(a.personas_espera * 100.0 / NULLIF(p.capacidad, 0)), 0) AS ocup,
                        (SELECT COUNT(*) FROM alerta al WHERE al.parada_id = p.id AND al.creado_en >= ? AND al.creado_en < ?) AS alertas
                 FROM parada p
-                LEFT JOIN afluencia a ON a.parada_id = p.id AND a.registrado_en >= ? AND a.registrado_en < ?""" + filtroFuente + """
+                LEFT JOIN afluencia a ON a.parada_id = p.id AND a.registrado_en >= ? AND a.registrado_en < ?""" + filtroFuente + "\n" + """
                 GROUP BY p.id, p.codigo, p.nombre, p.orden
                 ORDER BY p.orden""",
                 (rs, i) -> new FilaParada(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getLong(5),
@@ -61,13 +61,13 @@ public class ReporteServiceImpl implements ReporteService {
                 SELECT EXTRACT(HOUR FROM a.registrado_en AT TIME ZONE 'America/Guayaquil')::int AS h,
                        AVG(a.personas_espera), COUNT(*)
                 FROM afluencia a
-                WHERE a.registrado_en >= ? AND a.registrado_en < ?""" + filtroFuente + """
+                WHERE a.registrado_en >= ? AND a.registrado_en < ?""" + filtroFuente + "\n" + """
                 GROUP BY h ORDER BY h""",
                 (rs, i) -> new FilaHora(rs.getInt(1), redondear(rs.getDouble(2)), rs.getLong(3)), args.toArray());
 
         List<FilaFuente> porFuente = jdbc.query("""
                 SELECT a.fuente, COUNT(*) FROM afluencia a
-                WHERE a.registrado_en >= ? AND a.registrado_en < ?""" + filtroFuente + """
+                WHERE a.registrado_en >= ? AND a.registrado_en < ?""" + filtroFuente + "\n" + """
                 GROUP BY a.fuente ORDER BY COUNT(*) DESC""",
                 (rs, i) -> new FilaFuente(rs.getString(1), rs.getLong(2)), args.toArray());
 
