@@ -48,6 +48,7 @@ export const options = {
     cargas_completas: ['rate==1'],
     ...umbralesPorEndpoint,
   },
+  noCookiesReset: true, // como un navegador: la cookie de sesión se conserva entre consultas
   summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
   setupTimeout: '2m',
 }
@@ -101,7 +102,6 @@ export function pasajero(datos) {
     const usuario = `k6_${exec.vu.idInTest}_${Date.now().toString(36)}`
     const r = post(`${API}/auth/registro`, { username: usuario, nombre: `Pasajero ${exec.vu.idInTest}`, password: 'Pasajero2026' }, { ...tags, nombre: 'registro' })
     if (!verificar(r, 'registro', 201)) { sleep(2); return }
-    if (exec.vu.idInTest === 1) console.log(`COOKIES|${JSON.stringify(r.cookies)}|jar=${JSON.stringify(http.cookieJar().cookiesForURL(BASE))}`)
   }
   const p = datos.paradas
   const origen = p[Math.floor(Math.random() * p.length)]
