@@ -22,6 +22,13 @@ public interface AuthService {
      */
     ResultadoAutenticacion autenticar(String username, String password);
 
+    /**
+     * Abre la sesión de una cuenta que se acaba de crear en esta misma petición (registro). No vuelve a comprobar
+     * la clave con BCrypt: se acaba de calcular su hash, y repetirlo duplicaba el costo de cada registro
+     * (la prueba de sobrecarga con 600 registros en 15 s lo mostró como el cuello de botella).
+     */
+    ResultadoAutenticacion iniciarRecienCreado(String username);
+
     /** Datos actualizados de la sesión del usuario indicado. */
     SesionResponse sesion(String username);
 

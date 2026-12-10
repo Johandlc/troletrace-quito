@@ -80,7 +80,7 @@ public class AuthController {
     public ApiResponse<SesionResponse> registro(@Valid @RequestBody RegistroRequest datos, HttpServletRequest request,
                                                 HttpServletResponse response) {
         usuarioService.crear(new UsuarioRequest(datos.username(), datos.nombre(), datos.correo(), Rol.USUARIO.name(), datos.password()));
-        ResultadoAutenticacion r = authService.autenticar(datos.username(), datos.password());
+        ResultadoAutenticacion r = authService.iniciarRecienCreado(datos.username());
         iniciarSesion(r, request, response);
         return ApiResponse.ok("Cuenta creada. Bienvenido, " + r.sesion().nombre(), r.sesion());
     }

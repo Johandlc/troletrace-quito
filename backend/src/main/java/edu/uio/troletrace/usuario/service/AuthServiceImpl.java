@@ -94,6 +94,17 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional
+    public ResultadoAutenticacion iniciarRecienCreado(String username) {
+        Usuario u = repository.findByUsernameIgnoreCase(username.trim())
+                .orElseThrow(() -> new CredencialesInvalidasException(null));
+        Instant anterior = u.getUltimoAcceso();
+        u.setUltimoAcceso(Instant.now());
+        actividad.registrar("Cuenta creada e inicio de sesión: " + u.getNombreCompleto(), "int", u.getUsername());
+        return new ResultadoAutenticacion(UsuarioAutenticado.de(u), mapper.toSesion(u, anterior));
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public SesionResponse sesion(String username) {
         Usuario u = repository.findByUsernameIgnoreCase(username)
