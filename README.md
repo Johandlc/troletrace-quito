@@ -191,6 +191,31 @@ La pantalla **Integraciones › Servicio SOAP** arma y envía estos sobres desde
 Otro sistema puede mandar sus propios lotes a `/ws/afluencia` con la operación `RegistrarAfluenciaLote` (hasta 1 000 `<t:registro>`);
 la respuesta trae `guardados`, `rechazados` y el detalle de hasta 100 rechazos.
 
+## Ambiente de producción y prueba de sobrecarga
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build      # la misma imagen de Render, perfil prod, PostgreSQL 16
+k6 run -e BASE=http://localhost:8080 -e ADMIN_PASS=Admin-Prod-2026 -e PERFIL=sobrecarga carga/sobrecarga.js
+```
+
+En GitHub: **Actions › Prueba de sobrecarga (producción) › Run workflow** (perfiles `humo`, `carga`, `sobrecarga`, `pico`).
+Cada pasajero virtual abre la página, crea su cuenta y consulta el corredor cada 1–3 s; al mismo tiempo el
+administrador lanza las cargas SOAP de 2 000, 5 000, 10 000 y 100 000 registros. Servidor limitado a 2 CPU y 1 GB.
+
+Resultados del 10/12/2026 (GitHub Actions, 4 vCPU compartidas entre k6, la app y PostgreSQL):
+
+| Escenario | Peticiones/s | Fallidas | p95 pasajeros | CPU PostgreSQL |
+|---|---|---|---|---|
+| Sobrecarga hasta 500 usuarios, **antes** de optimizar | 70 | 0 % | 8,31 s | 386 % |
+| Sobrecarga hasta 500 usuarios, **después** (V6 + caché) | 229 | 0 % | **3 ms** | 105 % |
+| Pico: 600 usuarios registrándose en 15 s, antes | 188 | 0 % | 8,17 s | 89 % |
+| Pico: 600 usuarios registrándose en 15 s, después | 283 | 0 % | 2,17 s | 100 % |
+
+En todas las corridas las cargas SOAP cuadraron (guardados + rechazados = enviados); la de 100 000 tardó 9–12 s con
+la sobrecarga en marcha. Lo que se corrigió: el promedio por franja horaria recorría toda la tabla `afluencia` en cada
+petición (ahora usa la columna indexada `minuto_quito` y una caché de 20 s), y el registro verificaba dos veces la clave
+con BCrypt. El límite que queda es BCrypt en registros masivos simultáneos: se resuelve con más CPU, no bajando la seguridad.
+
 ## Simulación con 10 000 datos
 
 - Al arrancar en `dev` (tabla vacía) o con **Simulación › Generar** / `POST /api/v1/simulaciones/ejecutar`.
