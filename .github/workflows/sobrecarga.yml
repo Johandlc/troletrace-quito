@@ -45,6 +45,7 @@ jobs:
       - name: Prueba de sobrecarga (k6)
         working-directory: carga
         run: |
+          set -o pipefail
           k6 run --quiet -e BASE=http://localhost:8080 -e ADMIN_PASS="$TROLETRACE_ADMIN_PASSWORD" \
             -e PERFIL=${{ inputs.perfil }} -e CARGAS=${{ inputs.cargas }} sobrecarga.js 2>&1 | tee resultados/k6.log
 

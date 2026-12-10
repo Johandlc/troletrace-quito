@@ -66,9 +66,16 @@ function post(url, cuerpo, tags) {
   if (!xsrf()) http.get(`${API}/auth/csrf`, { tags: { ...tags, nombre: 'csrf' } })
   return http.post(url, JSON.stringify(cuerpo), { headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': xsrf() }, tags })
 }
+const vistos = {}
 function verificar(r, nombre, esperado = 200) {
   const ok = check(r, { [`${nombre} responde ${esperado}`]: (x) => x.status === esperado })
-  if (!ok) errores.add(1, { nombre, estado: String(r.status) })
+  if (!ok) {
+    errores.add(1, { nombre, estado: String(r.status) })
+    const clave = `${nombre}|${r.status}`
+    vistos[clave] = (vistos[clave] || 0) + 1
+    // primera vez que aparece cada error en este usuario virtual (sólo los 3 primeros usuarios, para no inundar el log)
+    if (vistos[clave] === 1 && exec.vu.idInTest <= 3) console.warn(`ERROR|${nombre}|${r.status}|${String(r.body || r.error || '').slice(0, 200).replace(/\s+/g, ' ')}`)
+  }
   return ok
 }
 function entrarAdmin(tags) {
@@ -94,6 +101,7 @@ export function pasajero(datos) {
     const usuario = `k6_${exec.vu.idInTest}_${Date.now().toString(36)}`
     const r = post(`${API}/auth/registro`, { username: usuario, nombre: `Pasajero ${exec.vu.idInTest}`, password: 'Pasajero2026' }, { ...tags, nombre: 'registro' })
     if (!verificar(r, 'registro', 201)) { sleep(2); return }
+    if (exec.vu.idInTest === 1) console.log(`COOKIES|${JSON.stringify(r.cookies)}|jar=${JSON.stringify(http.cookieJar().cookiesForURL(BASE))}`)
   }
   const p = datos.paradas
   const origen = p[Math.floor(Math.random() * p.length)]
