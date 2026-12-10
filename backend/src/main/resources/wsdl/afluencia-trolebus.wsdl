@@ -4,6 +4,8 @@
   Lo usan los contadores/torniquetes de las paradas o cualquier sistema de terceros.
     RegistrarAfluencia : guarda una lectura (personas esperando) en PostgreSQL y devuelve ocupación y nivel
     ConsultarParada    : devuelve el estado actual de una parada y los minutos hasta El Labrador
+    RegistrarAfluenciaLote : hasta 1 000 lecturas en un sobre. Cada <registro> se valida por separado contra el
+                         elemento global "registro": uno malo se rechaza con su motivo y los demás se guardan.
   Errores: soap:Fault con detalle ErrorTrolebus (codigo, mensaje).
 -->
 <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
@@ -39,6 +41,52 @@
             <xs:element name="ingresos" type="xs:nonNegativeInteger" minOccurs="0"/>
             <xs:element name="salidas" type="xs:nonNegativeInteger" minOccurs="0"/>
             <xs:element name="sentido" type="tns:Sentido" minOccurs="0"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+
+      <!-- Un registro de un lote. Es un elemento global para poder validar cada fila por separado. -->
+      <xs:element name="registro">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="codigoParada" type="tns:CodigoParada"/>
+            <xs:element name="fechaHora" type="xs:dateTime"/>
+            <xs:element name="personasEspera">
+              <xs:simpleType><xs:restriction base="xs:int"><xs:minInclusive value="0"/><xs:maxInclusive value="5000"/></xs:restriction></xs:simpleType>
+            </xs:element>
+            <xs:element name="ingresos" type="xs:nonNegativeInteger" minOccurs="0"/>
+            <xs:element name="salidas" type="xs:nonNegativeInteger" minOccurs="0"/>
+            <xs:element name="sentido" type="tns:Sentido" minOccurs="0"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+
+      <!-- El sobre sólo exige la forma (1 a 1 000 registros); el contenido de cada registro se valida aparte. -->
+      <xs:element name="RegistrarAfluenciaLoteRequest">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:any namespace="##targetNamespace" processContents="skip" minOccurs="1" maxOccurs="1000"/>
+          </xs:sequence>
+          <xs:attribute name="referencia" type="xs:string"/>
+        </xs:complexType>
+      </xs:element>
+
+      <xs:element name="RegistrarAfluenciaLoteResponse">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="idCarga" type="xs:long"/>
+            <xs:element name="recibidos" type="xs:int"/>
+            <xs:element name="guardados" type="xs:int"/>
+            <xs:element name="rechazados" type="xs:int"/>
+            <xs:element name="rechazo" minOccurs="0" maxOccurs="100">
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element name="fila" type="xs:int"/>
+                  <xs:element name="codigo" type="xs:string"/>
+                  <xs:element name="mensaje" type="xs:string"/>
+                </xs:sequence>
+              </xs:complexType>
+            </xs:element>
           </xs:sequence>
         </xs:complexType>
       </xs:element>
@@ -93,12 +141,19 @@
   <wsdl:message name="RegistrarAfluenciaSalida"><wsdl:part name="parameters" element="tns:RegistrarAfluenciaResponse"/></wsdl:message>
   <wsdl:message name="ConsultarParadaEntrada"><wsdl:part name="parameters" element="tns:ConsultarParadaRequest"/></wsdl:message>
   <wsdl:message name="ConsultarParadaSalida"><wsdl:part name="parameters" element="tns:ConsultarParadaResponse"/></wsdl:message>
+  <wsdl:message name="RegistrarAfluenciaLoteEntrada"><wsdl:part name="parameters" element="tns:RegistrarAfluenciaLoteRequest"/></wsdl:message>
+  <wsdl:message name="RegistrarAfluenciaLoteSalida"><wsdl:part name="parameters" element="tns:RegistrarAfluenciaLoteResponse"/></wsdl:message>
   <wsdl:message name="ErrorTrolebusMensaje"><wsdl:part name="detalle" element="tns:ErrorTrolebus"/></wsdl:message>
 
   <wsdl:portType name="AfluenciaPortType">
     <wsdl:operation name="RegistrarAfluencia">
       <wsdl:input message="tns:RegistrarAfluenciaEntrada"/>
       <wsdl:output message="tns:RegistrarAfluenciaSalida"/>
+      <wsdl:fault name="ErrorTrolebus" message="tns:ErrorTrolebusMensaje"/>
+    </wsdl:operation>
+    <wsdl:operation name="RegistrarAfluenciaLote">
+      <wsdl:input message="tns:RegistrarAfluenciaLoteEntrada"/>
+      <wsdl:output message="tns:RegistrarAfluenciaLoteSalida"/>
       <wsdl:fault name="ErrorTrolebus" message="tns:ErrorTrolebusMensaje"/>
     </wsdl:operation>
     <wsdl:operation name="ConsultarParada">
@@ -112,6 +167,12 @@
     <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
     <wsdl:operation name="RegistrarAfluencia">
       <soap:operation soapAction="urn:troletrace:afluencia:v1/RegistrarAfluencia"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+      <wsdl:fault name="ErrorTrolebus"><soap:fault name="ErrorTrolebus" use="literal"/></wsdl:fault>
+    </wsdl:operation>
+    <wsdl:operation name="RegistrarAfluenciaLote">
+      <soap:operation soapAction="urn:troletrace:afluencia:v1/RegistrarAfluenciaLote"/>
       <wsdl:input><soap:body use="literal"/></wsdl:input>
       <wsdl:output><soap:body use="literal"/></wsdl:output>
       <wsdl:fault name="ErrorTrolebus"><soap:fault name="ErrorTrolebus" use="literal"/></wsdl:fault>

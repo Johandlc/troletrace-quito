@@ -19,6 +19,8 @@ public record AlertaDto(
         @Min(0) Integer ocupacionPct,
         Boolean atendida,
         Long atendidaEn,
+        Long afluenciaId,
+        Long cargaId,
         Long creadoEn,
         Long actualizadoEn) {
 }

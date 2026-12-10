@@ -8,20 +8,25 @@ import edu.uio.troletrace.integracion.soap.afluencia.service.AfluenciaSoapServic
 import edu.uio.troletrace.integracion.soap.comun.SoapXml;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
-import javax.xml.transform.dom.DOMSource;
-import javax.xml.validation.Schema;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import edu.uio.troletrace.integracion.soap.afluencia.service.ContratoSoap;
+import edu.uio.troletrace.integracion.soap.afluencia.service.ProcesadorLoteSoap;
+import edu.uio.troletrace.usuario.service.SesionActual;
+import java.util.HashSet;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.Authentication;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.w3c.dom.Node;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -34,7 +39,7 @@ import org.xml.sax.SAXException;
  * Endpoint SOAP 1.1 (document/literal) para INTRODUCIR datos de afluencia — contrato en resources/wsdl/afluencia-trolebus.wsdl.
  *
  *   GET  /ws/afluencia?wsdl  → WSDL (con la dirección del servidor actual)
- *   POST /ws/afluencia       → RegistrarAfluencia | ConsultarParada, o soap:Fault
+ *   POST /ws/afluencia       → RegistrarAfluencia | RegistrarAfluenciaLote | ConsultarParada, o soap:Fault
  *
  * Flujo: lee el sobre con un parser endurecido (anti-XXE) → valida el contenido del Body contra el XSD
  * del WSDL → traduce a objetos Java → AfluenciaSoapService → arma el XML de respuesta.
@@ -45,38 +50,40 @@ import org.xml.sax.SAXException;
 @RequestMapping("/ws/afluencia")
 public class AfluenciaSoapEndpoint {
 
-    public static final String NS = "urn:troletrace:afluencia:v1";
-    private static final String WSDL = "wsdl/afluencia-trolebus.wsdl";
+    public static final String NS = ContratoSoap.NS;
     private static final MediaType XML = new MediaType("text", "xml", StandardCharsets.UTF_8);
     private static final ZoneId QUITO = ZoneId.of("America/Guayaquil");
     private static final Logger log = LoggerFactory.getLogger(AfluenciaSoapEndpoint.class);
 
     private final AfluenciaSoapService service;
-    private final String wsdl;
-    private final Schema esquema;
+    private final ContratoSoap contrato;
+    private final ProcesadorLoteSoap lotes;
+    private final SesionActual sesion;
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate tx;
 
-    public AfluenciaSoapEndpoint(AfluenciaSoapService service) throws IOException, SAXException {
+    public AfluenciaSoapEndpoint(AfluenciaSoapService service, ContratoSoap contrato, ProcesadorLoteSoap lotes, SesionActual sesion,
+                                 JdbcTemplate jdbc, PlatformTransactionManager tm) {
         this.service = service;
-        try (InputStream in = new ClassPathResource(WSDL).getInputStream()) {
-            this.wsdl = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
-        try (InputStream in = new ClassPathResource(WSDL).getInputStream()) {
-            this.esquema = SoapXml.esquemaDesdeWsdl(in);
-        }
+        this.contrato = contrato;
+        this.lotes = lotes;
+        this.sesion = sesion;
+        this.jdbc = jdbc;
+        this.tx = new TransactionTemplate(tm);
     }
 
     @GetMapping
     public ResponseEntity<String> wsdl(HttpServletRequest request) {
         return ResponseEntity.ok().contentType(XML)
-                .body(wsdl.replace("http://localhost:8080/ws/afluencia", request.getRequestURL().toString()));
+                .body(contrato.wsdl().replace("http://localhost:8080/ws/afluencia", request.getRequestURL().toString()));
     }
 
     @PostMapping(consumes = {"text/xml", "application/soap+xml", "application/xml"})
-    public ResponseEntity<String> invocar(@RequestBody String sobre) {
+    public ResponseEntity<String> invocar(@RequestBody String sobre, Authentication auth) {
         Element op;
         try {
             op = SoapXml.contenidoBody(SoapXml.leer(sobre));
-            esquema.newValidator().validate(new DOMSource(op));
+            contrato.validar(op);
         } catch (IOException | SAXException | IllegalArgumentException e) {
             return fault("soap:Client", "PETICION_INVALIDA", "La petición no cumple el contrato WSDL: " + e.getMessage());
         }
@@ -87,6 +94,7 @@ public class AfluenciaSoapEndpoint {
             return switch (op.getLocalName()) {
                 case "RegistrarAfluenciaRequest" -> ok(registrar(op));
                 case "ConsultarParadaRequest" -> ok(consultar(op));
+                case "RegistrarAfluenciaLoteRequest" -> ok(registrarLote(op, auth));
                 default -> fault("soap:Client", "OPERACION_DESCONOCIDA", "Operación no soportada: " + op.getLocalName());
             };
         } catch (SoapFaultException e) {
@@ -111,6 +119,42 @@ public class AfluenciaSoapEndpoint {
                 + el("idRegistro", res.idRegistro()) + el("parada", res.parada()) + el("ocupacionPct", res.ocupacionPct())
                 + el("nivel", res.nivel()) + el("alertaGenerada", res.alertaGenerada()) + el("mensaje", res.mensaje())
                 + "</RegistrarAfluenciaResponse>";
+    }
+
+    /**
+     * Lote de hasta 1 000 lecturas: se guarda como una carga (carga_datos, tipo SOAP). Cada registro malo se rechaza
+     * con su motivo (carga_error) y los demás se guardan; la respuesta trae los conteos y hasta 100 rechazos.
+     */
+    private String registrarLote(Element op, Authentication auth) {
+        int recibidos = 0;
+        for (Node n = op.getFirstChild(); n != null; n = n.getNextSibling()) if (n.getNodeType() == Node.ELEMENT_NODE) recibidos++;
+        final int total = recibidos;
+        Long usuarioId = auth == null ? null : sesion.usuarioId(auth);
+        long t0 = System.currentTimeMillis();
+        long cargaId = tx.execute(s -> jdbc.queryForObject(
+                "INSERT INTO carga_datos (tipo, solicitados, estado, usuario_id, iniciado_en, creado_en, actualizado_en) "
+                        + "VALUES ('SOAP', ?, 'EN_PROCESO', ?, now(), now(), now()) RETURNING id", Long.class, total, usuarioId));
+        ProcesadorLoteSoap.Resultado res;
+        try {
+            res = tx.execute(s -> {
+                ProcesadorLoteSoap.Resultado r = lotes.procesar(op, cargaId, 1, null, new HashSet<>());
+                lotes.abrirAlertas(cargaId);
+                return r;
+            });
+        } catch (RuntimeException e) {
+            tx.executeWithoutResult(s -> jdbc.update("UPDATE carga_datos SET estado = 'FALLIDA', mensaje = ?, terminado_en = now(), duracion_ms = ? WHERE id = ?",
+                    "El lote no se pudo guardar: " + e.getMessage(), System.currentTimeMillis() - t0, cargaId));
+            throw e;
+        }
+        String estado = res.rechazados() > 0 ? "CON_ERRORES" : "COMPLETADA";
+        tx.executeWithoutResult(s -> jdbc.update("UPDATE carga_datos SET estado = ?, mensaje = ?, terminado_en = now(), duracion_ms = ? WHERE id = ?",
+                estado, res.guardados() + " registros guardados y " + res.rechazados() + " rechazados", System.currentTimeMillis() - t0, cargaId));
+        StringBuilder sb = new StringBuilder("<RegistrarAfluenciaLoteResponse xmlns=\"" + NS + "\">")
+                .append(el("idCarga", cargaId)).append(el("recibidos", res.recibidos()))
+                .append(el("guardados", res.guardados())).append(el("rechazados", res.rechazados()));
+        res.rechazos().stream().limit(100).forEach(x -> sb.append("<rechazo>").append(el("fila", x.fila())).append(el("codigo", x.codigo()))
+                .append(el("mensaje", x.mensaje())).append("</rechazo>"));
+        return sb.append("</RegistrarAfluenciaLoteResponse>").toString();
     }
 
     private String consultar(Element op) {

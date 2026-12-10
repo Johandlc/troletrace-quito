@@ -1,6 +1,7 @@
 package edu.uio.troletrace.integracion.soap.afluencia.service;
 
 import edu.uio.troletrace.eventos.DatosActualizadosEvent;
+import edu.uio.troletrace.clima.repository.LecturaClimaRepository;
 import org.springframework.context.ApplicationEventPublisher;
 import edu.uio.troletrace.afluencia.model.Afluencia;
 import edu.uio.troletrace.afluencia.repository.AfluenciaRepository;
@@ -34,10 +35,13 @@ public class AfluenciaSoapServiceImpl implements AfluenciaSoapService {
     private final MovilidadService movilidad;
     private final ActividadService actividad;
     private final ApplicationEventPublisher eventos;
+    private final LecturaClimaRepository clima;
 
     public AfluenciaSoapServiceImpl(ParadaRepository paradas, AfluenciaRepository afluencias, AlertaRepository alertas,
-                                    MovilidadService movilidad, ActividadService actividad, ApplicationEventPublisher eventos) {
+                                    MovilidadService movilidad, ActividadService actividad, ApplicationEventPublisher eventos,
+                                    LecturaClimaRepository clima) {
         this.eventos = eventos;
+        this.clima = clima;
         this.paradas = paradas;
         this.afluencias = afluencias;
         this.alertas = alertas;
@@ -64,6 +68,7 @@ public class AfluenciaSoapServiceImpl implements AfluenciaSoapService {
         a.setSalidas(r.salidas() == null ? 0 : r.salidas());
         a.setSentido(r.sentido() == null ? "SN" : r.sentido());
         a.setFuente(FuenteDato.SOAP.name());
+        a.setLecturaClimaId(clima.findFirstByOrderByRegistradoEnDesc().map(l -> l.getId()).orElse(null));
         a = afluencias.save(a);
 
         int pct = (int) Math.round(r.personasEspera() * 100.0 / p.getCapacidad());
@@ -76,6 +81,7 @@ public class AfluenciaSoapServiceImpl implements AfluenciaSoapService {
             al.setMensaje("[SOAP] " + p.getNombre() + ": " + r.personasEspera() + " personas esperando (" + pct + " % de capacidad)");
             al.setOcupacionPct(pct);
             al.setAtendida(false);
+            al.setAfluenciaId(a.getId());
             alertas.save(al);
         }
         eventos.publishEvent(new DatosActualizadosEvent("afluencia", p.getId(), 1, FuenteDato.SOAP.name()));

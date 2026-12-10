@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 public class AfluenciaMapper {
 
     public AfluenciaDto toDto(Afluencia e) {
-        return new AfluenciaDto(e.getId(), e.getParadaId(), Tiempo.aMillis(e.getRegistradoEn()), e.getPersonasEspera(), e.getIngresos(), e.getSalidas(), e.getSentido(), e.getFuente(), e.getSimulacionId(),
+        return new AfluenciaDto(e.getId(), e.getParadaId(), Tiempo.aMillis(e.getRegistradoEn()), e.getPersonasEspera(), e.getIngresos(), e.getSalidas(), e.getSentido(), e.getFuente(), e.getSimulacionId(), e.getCargaId(), e.getLecturaClimaId(),
                 Tiempo.aMillis(e.getCreadoEn()), Tiempo.aMillis(e.getActualizadoEn()));
     }
 
@@ -27,5 +27,6 @@ public class AfluenciaMapper {
         if (d.sentido() != null) e.setSentido(d.sentido());
         if (d.fuente() != null) e.setFuente(d.fuente());
         if (d.simulacionId() != null) e.setSimulacionId(d.simulacionId());
+        if (d.lecturaClimaId() != null) e.setLecturaClimaId(d.lecturaClimaId());
     }
 }

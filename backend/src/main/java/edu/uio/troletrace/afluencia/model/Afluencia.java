@@ -46,6 +46,19 @@ public class Afluencia extends EntidadAuditable {
     @Column(name = "simulacion_id")
     private Long simulacionId;
 
+    /** Carga masiva de la que vino (FK → carga_datos); null si se registró uno a uno. */
+    @Column(name = "carga_id")
+    private Long cargaId;
+
+    /** Clima de Quito al registrarse (FK → lectura_clima). */
+    @Column(name = "lectura_clima_id")
+    private Long lecturaClimaId;
+
+    public Long getCargaId() { return cargaId; }
+    public void setCargaId(Long cargaId) { this.cargaId = cargaId; }
+    public Long getLecturaClimaId() { return lecturaClimaId; }
+    public void setLecturaClimaId(Long lecturaClimaId) { this.lecturaClimaId = lecturaClimaId; }
+
     public Long getId() {
         return id;
     }

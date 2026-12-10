@@ -15,6 +15,7 @@ public class AlertaMapper {
 
     public AlertaDto toDto(Alerta e) {
         return new AlertaDto(e.getId(), e.getParadaId(), e.getNivel(), e.getMensaje(), e.getOcupacionPct(), e.getAtendida(), Tiempo.aMillis(e.getAtendidaEn()),
+                e.getAfluenciaId(), e.getCargaId(),
                 Tiempo.aMillis(e.getCreadoEn()), Tiempo.aMillis(e.getActualizadoEn()));
     }
 

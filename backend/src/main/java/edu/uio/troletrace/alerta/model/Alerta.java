@@ -40,6 +40,19 @@ public class Alerta extends EntidadAuditable {
     @Column(name = "atendida_en")
     private Instant atendidaEn;
 
+    /** Lectura de afluencia que disparó la alerta (FK → afluencia). */
+    @Column(name = "afluencia_id")
+    private Long afluenciaId;
+
+    /** Carga masiva que la generó (FK → carga_datos), si vino de una. */
+    @Column(name = "carga_id")
+    private Long cargaId;
+
+    public Long getAfluenciaId() { return afluenciaId; }
+    public void setAfluenciaId(Long afluenciaId) { this.afluenciaId = afluenciaId; }
+    public Long getCargaId() { return cargaId; }
+    public void setCargaId(Long cargaId) { this.cargaId = cargaId; }
+
     public Long getId() {
         return id;
     }

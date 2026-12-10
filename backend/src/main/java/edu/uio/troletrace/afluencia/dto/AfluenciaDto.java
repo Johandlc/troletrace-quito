@@ -20,6 +20,8 @@ public record AfluenciaDto(
         @Pattern(regexp = "SN|NS") String sentido,
         @Pattern(regexp = "MANUAL|SOAP|API_EXTERNA|SIMULACION") String fuente,
         Long simulacionId,
+        Long cargaId,
+        Long lecturaClimaId,
         Long creadoEn,
         Long actualizadoEn) {
 }
