@@ -74,6 +74,7 @@ public class CargaServiceImpl implements CargaService {
         CargaDatos c = buscar(id);
         if ("EN_PROCESO".equals(c.getEstado())) throw new BusinessException("La carga #" + id + " sigue en proceso; espera a que termine");
         repository.delete(c);
+        repository.flush(); // el DELETE llega ya a PostgreSQL, que borra en cascada afluencia, carga_error y alertas
         actividad.registrar("Carga #" + id + " eliminada con sus " + c.getGuardados() + " registros", "danger");
     }
 
