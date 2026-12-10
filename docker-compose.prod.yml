@@ -1,0 +1,49 @@
+# Ambiente de PRODUCCIÓN local: la misma imagen Docker que se publica en Render (perfil prod, sin cuentas demo,
+# frontend compilado servido por Spring Boot) + PostgreSQL 16. Sirve para probar el sitio como quedará en internet
+# y para las pruebas de sobrecarga (carpeta carga/).
+#
+#   docker compose -f docker-compose.prod.yml up -d --build
+#   → http://localhost:8080   (admin / la clave de TROLETRACE_ADMIN_PASSWORD)
+#
+# COOKIE_SECURE=false sólo porque aquí no hay HTTPS; en Render queda en true (por defecto).
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: troletrace
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-troletrace-prod}
+      POSTGRES_DB: troletrace
+    command: ["postgres", "-c", "max_connections=100", "-c", "shared_buffers=256MB"]
+    volumes: [pgdata-prod:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U troletrace -d troletrace"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  app:
+    build: .
+    image: troletrace:prod
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      TROLETRACE_PROFILE: prod
+      DB_HOST: db
+      DB_NAME: troletrace
+      DB_USER: troletrace
+      DB_PASSWORD: ${DB_PASSWORD:-troletrace-prod}
+      DB_POOL: ${DB_POOL:-10}
+      TROLETRACE_ADMIN_PASSWORD: ${TROLETRACE_ADMIN_PASSWORD:-Admin-Prod-2026}
+      COOKIE_SECURE: "false"
+      JAVA_OPTS: -XX:MaxRAMPercentage=75
+    ports: ["8080:8080"]
+    deploy:
+      resources:
+        limits: { cpus: "2", memory: 1g }
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /api/v1/auth/portada HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 20s
+volumes:
+  pgdata-prod:

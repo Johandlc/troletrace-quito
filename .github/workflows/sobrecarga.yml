@@ -1,0 +1,82 @@
+name: Prueba de sobrecarga (producción)
+
+# Levanta el ambiente de PRODUCCIÓN (la misma imagen Docker de Render, perfil prod, PostgreSQL 16) y lo somete a
+# pasajeros virtuales con k6 mientras el administrador hace cargas SOAP de 2 000 a 100 000 registros.
+# Se lanza a mano: Actions → "Prueba de sobrecarga (producción)" → Run workflow, o `gh workflow run sobrecarga.yml -f perfil=pico`.
+on:
+  workflow_dispatch:
+    inputs:
+      perfil:
+        description: "humo · carga · sobrecarga · pico"
+        default: sobrecarga
+        type: choice
+        options: [humo, carga, sobrecarga, pico]
+      cargas:
+        description: "Cargas SOAP del administrador (separadas por coma)"
+        default: "2000,5000,10000,100000"
+      pool:
+        description: "Conexiones a PostgreSQL (DB_POOL)"
+        default: "10"
+
+jobs:
+  sobrecarga:
+    name: k6 contra producción (${{ inputs.perfil }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TROLETRACE_ADMIN_PASSWORD: Sobrecarga-${{ github.run_id }}
+      DB_POOL: ${{ inputs.pool }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Levantar producción (imagen Docker + PostgreSQL)
+        run: |
+          docker compose -f docker-compose.prod.yml up -d --build --wait --wait-timeout 600
+          docker compose -f docker-compose.prod.yml ps
+          curl -fsS http://localhost:8080/api/v1/auth/portada
+
+      - uses: grafana/setup-k6-action@v1
+
+      - name: Medir recursos durante la prueba
+        run: |
+          mkdir -p carga/resultados
+          nohup sh -c 'while true; do docker stats --no-stream --format "{{.Name}};{{.CPUPerc}};{{.MemUsage}}" | sed "s/^/$(date +%H:%M:%S);/"; sleep 5; done' > carga/resultados/recursos.csv 2>&1 &
+
+      - name: Prueba de sobrecarga (k6)
+        working-directory: carga
+        run: |
+          k6 run --quiet -e BASE=http://localhost:8080 -e ADMIN_PASS="$TROLETRACE_ADMIN_PASSWORD" \
+            -e PERFIL=${{ inputs.perfil }} -e CARGAS=${{ inputs.cargas }} sobrecarga.js 2>&1 | tee resultados/k6.log
+
+      - name: Estado de la base al terminar
+        if: always()
+        run: |
+          docker compose -f docker-compose.prod.yml exec -T db psql -U troletrace -d troletrace -c "
+            SELECT id, tipo, solicitados, guardados, rechazados, estado, duracion_ms, mensaje FROM carga_datos ORDER BY id;" \
+            -c "SELECT codigo, count(*) FROM carga_error GROUP BY codigo ORDER BY 2 DESC;" \
+            -c "SELECT (SELECT count(*) FROM usuario) usuarios, (SELECT count(*) FROM afluencia) afluencia,
+                       (SELECT count(*) FROM afluencia WHERE carga_id IS NOT NULL) afluencia_de_cargas,
+                       (SELECT count(*) FROM alerta) alertas, pg_size_pretty(pg_database_size('troletrace')) tamano;" \
+            | tee carga/resultados/base.txt
+          docker compose -f docker-compose.prod.yml logs app --no-log-prefix 2>&1 | grep -Ei "error|exception|warn|Hikari" | tail -80 > carga/resultados/errores-app.log || true
+          awk -F';' '$2 ~ /app/ {gsub("%","",$3); if ($3+0 > cpu) cpu=$3+0} $2 ~ /db/ {gsub("%","",$3); if ($3+0 > dbc) dbc=$3+0} END {print "CPU máxima app: " cpu " %  ·  CPU máxima PostgreSQL: " dbc " %"}' carga/resultados/recursos.csv | tee -a carga/resultados/base.txt
+
+      - name: Resumen
+        if: always()
+        run: |
+          { cat carga/resultados/resumen.md 2>/dev/null
+            echo; echo '## Cargas SOAP del administrador'; echo
+            echo '| Registros | Estado | Guardados | No guardados | Tiempo total | Tiempo en el servidor |'; echo '|---|---|---|---|---|---|'
+            grep -o 'CARGA|.*' carga/resultados/k6.log | tr -d '"' | awk -F'|' '{printf "| %s | %s | %s | %s | %.1f s | %.1f s |\n", $2, $3, $4, $5, $6/1000, $7/1000}'
+            echo; echo '## Base de datos y recursos'; echo; echo '```'; cat carga/resultados/base.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sobrecarga-${{ inputs.perfil }}
+          path: carga/resultados
+
+      - name: Apagar
+        if: always()
+        run: docker compose -f docker-compose.prod.yml down -v
