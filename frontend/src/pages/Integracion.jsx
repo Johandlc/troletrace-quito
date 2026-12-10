@@ -8,6 +8,7 @@ import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import CargaSoap from '@/components/CargaSoap'
 
 const NS = 'urn:troletrace:afluencia:v1'
 function sobre(op, codigo, personas, sentido) {
@@ -54,12 +55,15 @@ export default function Integracion() {
       <h1 className="text-4xl font-extrabold text-quito-azul">Integraciones REST y SOAP</h1>
       <p className="mt-2 max-w-[70ch] text-pizarra">La API externa real es Open-Meteo (clima de Quito, que ajusta las esperas cuando llueve). Los conteos de personas llegan por el servicio SOAP, el conteo en campo, la importación de CSV y un proveedor de sensores; todo termina en PostgreSQL.</p>
 
-      <Tabs defaultValue="rest" className="mt-6">
+      <Tabs defaultValue={puedeEditar ? 'cargas' : 'rest'} className="mt-6">
         <TabsList>
+          {puedeEditar && <TabsTrigger value="cargas">Cargas SOAP masivas</TabsTrigger>}
           <TabsTrigger value="rest">API REST externa</TabsTrigger>
           <TabsTrigger value="soap">Servicio SOAP</TabsTrigger>
           <TabsTrigger value="interna">API REST interna</TabsTrigger>
         </TabsList>
+
+        {puedeEditar && <TabsContent value="cargas"><CargaSoap /></TabsContent>}
 
         <TabsContent value="rest">
           <div className="grid gap-6 lg:grid-cols-2">
@@ -163,7 +167,9 @@ export default function Integracion() {
                     ['POST', '/api/v1/simulaciones/ejecutar', 'Genera 10 000 registros y alertas'],
                     ['POST', '/api/v1/integracion/externa/sensores/sincronizar', 'API externa de sensores → afluencia'],
                     ['POST', '/api/v1/integracion/externa/clima/sincronizar', 'Open-Meteo → lectura_clima'],
-                    ['SOAP', '/ws/afluencia', 'RegistrarAfluencia, ConsultarParada'],
+                    ['POST', '/api/v1/cargas/simular-soap', 'Carga SOAP simulada de 2 000, 5 000, 10 000 o 100 000 registros'],
+                    ['CRUD', '/api/v1/cargas · /api/v1/cargas/{id}/errores', 'Avance, guardados, rechazados y motivo de cada rechazo'],
+                    ['SOAP', '/ws/afluencia', 'RegistrarAfluencia, RegistrarAfluenciaLote (hasta 1 000), ConsultarParada'],
                   ].map(([m, r, d]) => (
                     <tr key={r} className="border-b border-linea/70 last:border-0">
                       <td className="py-2 pr-3"><span className="rounded-md bg-quito-azul px-2 py-0.5 text-xs font-bold text-white">{m}</span></td>

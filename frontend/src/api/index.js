@@ -3,7 +3,7 @@
 import { http, soap, detectarBackend } from './http'
 import { localApi } from './local'
 
-const RUTAS = { paradas: 'paradas', rutas: 'rutas', unidades: 'unidades', afluencias: 'afluencias', alertas: 'alertas', clima: 'clima', simulaciones: 'simulaciones', actividad: 'auditoria/actividad', usuarios: 'usuarios', favoritas: 'favoritas', avisos: 'avisos' }
+const RUTAS = { paradas: 'paradas', rutas: 'rutas', unidades: 'unidades', afluencias: 'afluencias', alertas: 'alertas', clima: 'clima', simulaciones: 'simulaciones', actividad: 'auditoria/actividad', usuarios: 'usuarios', favoritas: 'favoritas', avisos: 'avisos', cargas: 'cargas' }
 
 // El modo local (sin backend) existe para desarrollar y para la demo con `npm run dev`.
 // En un build de producción la SPA la sirve Spring Boot, así que si el backend no responde se muestra el error.
@@ -37,6 +37,13 @@ export const api = {
   actualizarAviso(id, d) { return this.remoto ? http.patch(`/avisos/mios/${id}`, d) : Promise.resolve(localApi.actualizarAviso(id, d)) },
   eliminarAviso(id) { return this.remoto ? http.del(`/avisos/mios/${id}`) : Promise.resolve(localApi.eliminarAviso(id)) },
   avisoEnviado(id) { return this.remoto ? http.post(`/avisos/mios/${id}/enviado`) : Promise.resolve(localApi.actualizarAviso(id, { ultimoEnvio: Date.now() })) },
+
+  // ---- cargas SOAP masivas (ADMIN): 2 000, 5 000, 10 000 o 100 000 registros
+  simularCargaSoap(cantidad, porcentajeErrores) { return this.remoto ? http.post('/cargas/simular-soap', { cantidad, porcentajeErrores }) : Promise.resolve().then(() => localApi.simularCargaSoap(cantidad, porcentajeErrores)) },
+  cargas() { return this.remoto ? http.get('/cargas') : Promise.resolve(localApi.cargas()) },
+  carga(id) { return this.remoto ? http.get(`/cargas/${id}`) : Promise.resolve().then(() => localApi.carga(id)) },
+  erroresCarga(id, codigo, pagina = 0, tamano = 50) { return this.remoto ? http.get(`/cargas/${id}/errores?${qs({ codigo, pagina, tamano })}`) : Promise.resolve(localApi.erroresCarga(id, codigo, pagina, tamano)) },
+  eliminarCarga(id) { return this.remoto ? http.del(`/cargas/${id}`) : Promise.resolve().then(() => localApi.eliminarCarga(id)) },
 
   // ---- reportes (ADMIN)
   reporte(desde, hasta, fuente) { return this.remoto ? http.get(`/reportes/afluencia?${qs({ desde, hasta, fuente })}`) : Promise.resolve(localApi.reporte(desde, hasta, fuente)) },

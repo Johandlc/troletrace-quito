@@ -1,10 +1,11 @@
 // MODO LOCAL: si el backend Spring Boot no está corriendo, la app funciona igual con los mismos datos
 // (35 paradas, 4 rutas, 46 unidades) y una simulación de 10 000 registros generada en el navegador con
 // el mismo modelo que el backend (lib/modelo.js). Los cambios viven sólo en memoria hasta recargar.
+import { CANTIDADES, generador, validar } from '../lib/cargaSoap'
 import datos from '../../../database/datos/paradas-trolebus.json'
 import { datosBase, simular, estadoCorredor, recomendar, minutoQuito, aleatorio, personasEn, sentidoDe, INICIO_SERVICIO, FIN_SERVICIO } from '../lib/modelo'
 
-const db = { paradas: [], rutas: [], unidades: [], afluencias: [], alertas: [], clima: [], simulaciones: [], actividad: [], favoritas: [], avisos: [] }
+const db = { paradas: [], rutas: [], unidades: [], afluencias: [], alertas: [], clima: [], simulaciones: [], actividad: [], favoritas: [], avisos: [], cargas: [], cargaErrores: [] }
 let secuencia = 100000
 const ahora = () => Date.now()
 const registrar = (texto, tono = 'neutral') => db.actividad.unshift({ id: 'A-' + (secuencia++).toString(36), fecha: ahora(), texto, tono, usuario: 'local' })
@@ -68,7 +69,7 @@ function estado(minuto, destinoId) {
   return { ...estadoCorredor(db.paradas, personas, { minuto: m, destinoId, lluvia: lluvia(), fuente }), clima: c?.descripcion ?? null, temperatura: c?.temperatura ?? null }
 }
 
-const COLS = { paradas: 'paradas', rutas: 'rutas', unidades: 'unidades', afluencias: 'afluencias', alertas: 'alertas', clima: 'clima', simulaciones: 'simulaciones', actividad: 'actividad', favoritas: 'favoritas', avisos: 'avisos', usuarios: 'usuarios' }
+const COLS = { paradas: 'paradas', rutas: 'rutas', unidades: 'unidades', afluencias: 'afluencias', alertas: 'alertas', clima: 'clima', simulaciones: 'simulaciones', actividad: 'actividad', favoritas: 'favoritas', avisos: 'avisos', usuarios: 'usuarios', cargas: 'cargas' }
 
 // Modo local: favoritas y avisos de la cuenta en este navegador; eventos en vivo dentro de la pestaña.
 const oyentes = new Set()
@@ -137,6 +138,67 @@ export const localApi = {
     if (col === 'paradas') return [...lista].sort((a, b) => a.orden - b.orden)
     return [...lista]
   },
+  // ---------------------------------------------------------------- cargas SOAP simuladas (modo local)
+  simularCargaSoap(cantidad, porcentajeErrores = 5) {
+    if (!CANTIDADES.includes(cantidad)) throw new Error('La cantidad debe ser 2000, 5000, 10000 o 100000')
+    if (db.cargas.some((c) => c.estado === 'EN_PROCESO')) throw new Error('Ya hay una carga en proceso; espera a que termine')
+    const c = { id: db.cargas.reduce((m, x) => Math.max(m, x.id), 0) + 1, tipo: 'SOAP_SIMULADO', solicitados: cantidad, procesados: 0, guardados: 0, rechazados: 0, porcentajeErrores, estado: 'EN_PROCESO', mensaje: null, iniciadoEn: ahora(), terminadoEn: null, duracionMs: null }
+    db.cargas.unshift(c)
+    const porCodigo = new Map(db.paradas.map((p) => [p.codigo.toUpperCase(), p]))
+    const siguiente = generador(db.paradas.filter((p) => p.activa), porcentajeErrores, c.id * 7919 + cantidad)
+    const vistos = new Set()
+    const t0 = performance.now()
+    const lote = () => { // 1 000 registros por "sobre", como el backend
+      try {
+        const hasta = Math.min(cantidad, c.procesados + 1000)
+        for (let fila = c.procesados + 1; fila <= hasta; fila++) {
+          const reg = siguiente()
+          const error = validar(reg, porCodigo, vistos)
+          if (error) {
+            db.cargaErrores.push({ id: secuencia++, cargaId: c.id, fila, codigoParada: reg.codigoParada, paradaId: porCodigo.get((reg.codigoParada || '').toUpperCase())?.id ?? null, ...error, creadoEn: ahora() })
+            c.rechazados++
+          } else {
+            const p = porCodigo.get(reg.codigoParada.toUpperCase())
+            db.afluencias.push({ id: secuencia++, paradaId: p.id, registradoEn: reg.fecha, minuto: minutoDe(reg.fecha), personasEspera: reg.personas, ingresos: 0, salidas: 0, sentido: reg.sentido, fuente: 'SOAP', cargaId: c.id, creadoEn: ahora() })
+            c.guardados++
+          }
+          c.procesados = fila
+        }
+        if (c.procesados < cantidad) return setTimeout(lote, 0)
+        c.estado = c.rechazados ? 'CON_ERRORES' : 'COMPLETADA'
+        c.mensaje = `${c.guardados} registros guardados y ${c.rechazados} rechazados`
+      } catch (e) {
+        c.estado = 'FALLIDA'
+        c.mensaje = `La carga se detuvo: ${e.message}. Se guardaron ${c.guardados} de ${cantidad} registros.`
+      }
+      c.terminadoEn = ahora(); c.duracionMs = Math.round(performance.now() - t0)
+      registrar(`Carga SOAP #${c.id}: ${c.mensaje}`, c.estado === 'FALLIDA' ? 'danger' : 'ext')
+      avisar({ tipo: 'carga', registros: c.guardados, fuente: 'SOAP' })
+    }
+    setTimeout(lote, 0)
+    return { ...c }
+  },
+  cargas: () => db.cargas.map((c) => ({ ...c })),
+  carga(id) {
+    const c = db.cargas.find((x) => x.id === id)
+    if (!c) throw new Error(`No existe la carga #${id}`)
+    const porCodigo = {}
+    for (const e of db.cargaErrores) if (e.cargaId === id) porCodigo[e.codigo] = (porCodigo[e.codigo] ?? 0) + 1
+    return { ...c, erroresPorCodigo: Object.fromEntries(Object.entries(porCodigo).sort((a, b) => b[1] - a[1])) }
+  },
+  erroresCarga(id, codigo, pagina = 0, tamano = 50) {
+    const l = db.cargaErrores.filter((e) => e.cargaId === id && (!codigo || e.codigo === codigo))
+    return { contenido: l.slice(pagina * tamano, (pagina + 1) * tamano), total: l.length, pagina, tamano }
+  },
+  eliminarCarga(id) {
+    const c = db.cargas.find((x) => x.id === id)
+    if (c?.estado === 'EN_PROCESO') throw new Error('La carga sigue en proceso; espera a que termine')
+    db.cargas = db.cargas.filter((x) => x.id !== id)
+    db.afluencias = db.afluencias.filter((a) => a.cargaId !== id)
+    db.cargaErrores = db.cargaErrores.filter((e) => e.cargaId !== id)
+    avisar({ tipo: 'carga', registros: 0 })
+  },
+
   // ---------------------------------------------------------------- lo de cada cuenta
   favoritas: () => leerLS(claveFav()),
   agregarFavorita(paradaId) {
@@ -206,6 +268,7 @@ export const localApi = {
     return f
   },
   eliminar(col, id) {
+    if (col === 'cargas') return this.eliminarCarga(id)
     db[COLS[col]] = db[COLS[col]].filter((x) => x.id !== id)
     if (col === 'paradas') db.afluencias = db.afluencias.filter((a) => a.paradaId !== id)
     if (col !== 'actividad') registrar(`Registro eliminado en ${col}: #${id}`, 'danger')

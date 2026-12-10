@@ -101,10 +101,27 @@ Swagger UI: http://localhost:8080/swagger-ui.html · WSDL: http://localhost:8080
 | `usuario` | Usuarios con BCrypt y roles ADMIN / USUARIO | `/api/v1/usuarios` | Administración › Usuarios |
 | `parada_favorita` | Paradas con ★ de cada usuario (máx. 8) | `/api/v1/favoritas` (ADMIN) · `/favoritas/mias` (cada usuario) | Inicio + Administración › Favoritas |
 | `aviso` | "Avísame bajo X %" por parada y franja horaria | `/api/v1/avisos` (ADMIN) · `/avisos/mios` (cada usuario) | Inicio + Administración › Avisos |
+| `carga_datos` | Cada carga SOAP: registros pedidos, procesados, guardados, rechazados, estado y mensaje | `/api/v1/cargas` (+ `POST /cargas/simular-soap`) | Integraciones › Cargas SOAP masivas + Administración |
+| `carga_error` | Cada registro rechazado: fila, parada, código y motivo | `/api/v1/cargas/{id}/errores` | Integraciones › Cargas SOAP masivas |
 
 Cada CRUD expone `GET` (lista), `GET /{id}`, `POST`, `PUT /{id}`, `PATCH /{id}` y `DELETE /{id}`.
 Migraciones Flyway: `V1__esquema_trolebus.sql` (esquema), `V2__datos_base_trolebus.sql` (generada por `node scripts/generar-seed.mjs`),
-`V3__roles_admin_usuario.sql` y `V4__favoritas_avisos.sql`.
+`V3__roles_admin_usuario.sql`, `V4__favoritas_avisos.sql` y `V5__cargas_y_relaciones.sql`.
+
+### Llaves foráneas (todas las tablas están conectadas)
+
+```
+ruta.parada_origen_id / parada_destino_id ─► parada
+unidad.ruta_id ─► ruta            unidad.parada_actual_id ─► parada
+afluencia.parada_id ─► parada     afluencia.simulacion_id ─► simulacion
+afluencia.carga_id ─► carga_datos (CASCADE)    afluencia.lectura_clima_id ─► lectura_clima
+alerta.parada_id ─► parada        alerta.afluencia_id ─► afluencia     alerta.carga_id ─► carga_datos (CASCADE)
+carga_datos.usuario_id ─► usuario carga_error.carga_id ─► carga_datos (CASCADE)   carga_error.parada_id ─► parada
+actividad.usuario_id ─► usuario (un trigger lo llena con el username)
+parada_favorita / aviso .usuario_id ─► usuario, .parada_id ─► parada
+```
+
+Borrar una carga borra en cascada sus registros de afluencia, sus rechazos y sus alertas.
 
 ## Arquitectura MVC + SOLID (backend)
 
@@ -122,7 +139,7 @@ backend/src/main/java/edu/uio/troletrace
 │   └── rules/       ModeloViaje (velocidad, detenciones, espera, costo de comodidad)
 └── integracion/
     ├── externa/     REST: openmeteo (clima real) · sensores (conteos de personas) + simulador del proveedor
-    └── soap/        afluencia: endpoint SOAP 1.1 /ws/afluencia (RegistrarAfluencia, ConsultarParada) · comun/SoapXml
+    └── soap/        afluencia: endpoint SOAP 1.1 /ws/afluencia (RegistrarAfluencia, RegistrarAfluenciaLote, ConsultarParada) · comun/SoapXml
 ```
 
 | Capa | Responsabilidad | Principio |
@@ -158,6 +175,21 @@ curl -u admin:Admin123! -H 'Content-Type: text/xml' -H 'SOAPAction: "urn:troletr
   <soap:Body><t:RegistrarAfluenciaRequest><t:codigoParada>TR-28</t:codigoParada><t:personasEspera>240</t:personasEspera><t:sentido>SN</t:sentido></t:RegistrarAfluenciaRequest></soap:Body></soap:Envelope>'
 ```
 La pantalla **Integraciones › Servicio SOAP** arma y envía estos sobres desde la web.
+
+## Cargas SOAP masivas (2 000, 5 000, 10 000 y 100 000 registros)
+
+**Integraciones › Cargas SOAP masivas** (o `POST /api/v1/cargas/simular-soap` con `{"cantidad":100000,"porcentajeErrores":5}`):
+
+1. Se crea la fila en `carga_datos` (estado `EN_PROCESO`) y la carga corre en segundo plano.
+2. Se generan lecturas de contadores con el mismo modelo de demanda y, a propósito, un % de registros malos
+   (parada inexistente, personas negativas o sobre 5 000, fecha futura o mal escrita, sentido inválido, lecturas repetidas).
+3. Se arman **sobres SOAP reales** `RegistrarAfluenciaLote` de 1 000 registros y cada registro se valida contra el WSDL y contra la base.
+4. Lo válido se inserta por lotes en `afluencia` (con `carga_id`); cada rechazo va a `carga_error` con su fila y su motivo.
+5. La pantalla consulta el avance cada 0,7 s y muestra procesados, **guardados**, **no guardados**, el motivo de cada rechazo
+   y, si algo falla, un recuadro rojo con el error y cuántos registros alcanzaron a guardarse (estado `FALLIDA`).
+
+Otro sistema puede mandar sus propios lotes a `/ws/afluencia` con la operación `RegistrarAfluenciaLote` (hasta 1 000 `<t:registro>`);
+la respuesta trae `guardados`, `rechazados` y el detalle de hasta 100 rechazos.
 
 ## Simulación con 10 000 datos
 

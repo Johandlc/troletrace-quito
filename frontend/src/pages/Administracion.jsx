@@ -39,11 +39,11 @@ function tablas(paradas, rutas) {
     afluencias: { titulo: 'Afluencia', paginada: true, campos: [
       ['paradaId', 'Parada', 'parada', true, P], ['registradoEn', 'Fecha y hora', 'fechahora'], ['personasEspera', 'Personas esperando', 'entero', true],
       ['ingresos', 'Ingresos', 'entero'], ['salidas', 'Salidas', 'entero'], ['sentido', 'Sentido', 'opciones', false, ['SN', 'NS']],
-      ['fuente', 'Fuente', 'opciones', false, ['MANUAL', 'SOAP', 'API_EXTERNA', 'SIMULACION']],
+      ['fuente', 'Fuente', 'opciones', false, ['MANUAL', 'SOAP', 'API_EXTERNA', 'SIMULACION']], ['cargaId', 'Carga SOAP', 'entero', false, null, true],
     ] },
     alertas: { titulo: 'Alertas', campos: [
       ['paradaId', 'Parada', 'parada', true, P], ['nivel', 'Nivel', 'opciones', true, ['INFO', 'MEDIA', 'ALTA', 'CRITICA']],
-      ['mensaje', 'Mensaje', 'texto', true], ['ocupacionPct', 'Ocupación %', 'entero'], ['atendida', 'Atendida', 'bool'],
+      ['mensaje', 'Mensaje', 'texto', true], ['ocupacionPct', 'Ocupación %', 'entero'], ['atendida', 'Atendida', 'bool'], ['cargaId', 'Carga SOAP', 'entero', false, null, true],
     ] },
     clima: { titulo: 'Clima', campos: [
       ['registradoEn', 'Fecha y hora', 'fechahora'], ['temperatura', 'Temperatura °C', 'numero'], ['precipitacion', 'Precipitación mm', 'numero'],
@@ -63,6 +63,11 @@ function tablas(paradas, rutas) {
     avisos: { titulo: 'Avisos', campos: [
       ['usuarioId', 'Usuario (id)', 'entero', true], ['paradaId', 'Parada', 'parada', true, P], ['umbralPct', 'Avisar bajo (%)', 'entero', true],
       ['horaDesde', 'Desde (HH:mm)', 'texto'], ['horaHasta', 'Hasta (HH:mm)', 'texto'], ['activo', 'Activo', 'bool'], ['ultimoEnvio', 'Último envío', 'fechahora', false, null, true],
+    ] },
+    cargas: { titulo: 'Cargas SOAP', sinAlta: true, campos: [
+      ['tipo', 'Origen', 'texto', false, null, true], ['solicitados', 'Registros', 'entero', false, null, true], ['guardados', 'Guardados', 'entero', false, null, true],
+      ['rechazados', 'No guardados', 'entero', false, null, true], ['estado', 'Estado', 'texto', false, null, true], ['mensaje', 'Mensaje', 'texto'],
+      ['iniciadoEn', 'Inicio', 'fechahora', false, null, true],
     ] },
     usuarios: { titulo: 'Usuarios', soloApi: true, campos: [
       ['username', 'Usuario', 'texto', true, null, 'edicion'], ['nombre', 'Nombre', 'texto', true], ['correo', 'Correo', 'texto'],
@@ -176,7 +181,7 @@ export default function Administracion() {
         </div>
         <div className="flex gap-2">
           {puede && tabla === 'afluencias' && <Button variant="outline" onClick={() => setImportar(true)}><Upload />Importar CSV</Button>}
-          {puede && <Button variant="rojo" onClick={() => abrir(null)}><Plus />Nuevo registro</Button>}
+          {puede && !def.sinAlta && <Button variant="rojo" onClick={() => abrir(null)}><Plus />Nuevo registro</Button>}
         </div>
         <ImportarCsv abierto={importar} onCerrar={() => setImportar(false)} />
       </div>
