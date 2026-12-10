@@ -31,6 +31,7 @@ const PERFILES = {
   ],
   pico: [{ duration: '30s', target: 10 }, { duration: '15s', target: 600 }, { duration: '1m', target: 600 }, { duration: '30s', target: 0 }],
 }
+const INICIO_CARGAS = { humo: '20s', carga: '1m30s', sobrecarga: '4m', pico: '50s' }
 if (!PERFILES[PERFIL]) fail(`PERFIL desconocido: ${PERFIL}`)
 
 const ENDPOINTS = ['portada', 'registro', 'estado', 'recomendacion', 'paradas', 'unidades', 'mapa_calor', 'me']
@@ -39,7 +40,8 @@ const umbralesPorEndpoint = Object.fromEntries(ENDPOINTS.map((n) => [`http_req_d
 export const options = {
   scenarios: {
     pasajeros: { executor: 'ramping-vus', exec: 'pasajero', startVUs: 0, stages: PERFILES[PERFIL], gracefulRampDown: '20s' },
-    administrador: { executor: 'per-vu-iterations', exec: 'administrador', vus: 1, iterations: 1, startTime: '20s', maxDuration: '25m' },
+    // las cargas SOAP arrancan cuando ya hay muchos pasajeros conectados (en sobrecarga: ~300 usuarios)
+    administrador: { executor: 'per-vu-iterations', exec: 'administrador', vus: 1, iterations: 1, startTime: __ENV.CARGAS_INICIO || INICIO_CARGAS[PERFIL], maxDuration: '25m' },
   },
   thresholds: {
     'http_req_failed{grupo:pasajero}': ['rate<0.01'],

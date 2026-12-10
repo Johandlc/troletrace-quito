@@ -1,5 +1,9 @@
 package edu.uio.troletrace.movilidad.service;
 
+import org.springframework.beans.factory.annotation.Value;
+import edu.uio.troletrace.eventos.DatosActualizadosEvent;
+import edu.uio.troletrace.shared.cache.CacheBreve;
+import org.springframework.context.event.EventListener;
 import edu.uio.troletrace.alerta.repository.AlertaRepository;
 import edu.uio.troletrace.clima.model.LecturaClima;
 import edu.uio.troletrace.clima.repository.LecturaClimaRepository;
@@ -63,9 +67,13 @@ public class MovilidadServiceImpl implements MovilidadService {
     private final LecturaClimaRepository clima;
     private final SimulacionRepository simulaciones;
     private final JdbcTemplate jdbc;
+    /** Promedio por parada de cada franja (clave: minuto del día y si es fin de semana); 20 s de vida. */
+    private final CacheBreve<Integer, Map<Long, double[]>> franjas;
+    private final CacheBreve<Boolean, MapaCalorDto> mapasCalor;
 
     public MovilidadServiceImpl(ParadaRepository paradas, RutaRepository rutas, UnidadRepository unidades, AlertaRepository alertas,
-                                LecturaClimaRepository clima, SimulacionRepository simulaciones, JdbcTemplate jdbc) {
+                                LecturaClimaRepository clima, SimulacionRepository simulaciones, JdbcTemplate jdbc,
+                                @Value("${troletrace.movilidad.cache-segundos:20}") int cacheSegundos) {
         this.paradas = paradas;
         this.rutas = rutas;
         this.unidades = unidades;
@@ -73,6 +81,9 @@ public class MovilidadServiceImpl implements MovilidadService {
         this.clima = clima;
         this.simulaciones = simulaciones;
         this.jdbc = jdbc;
+        // 0 = sin caché (pruebas). El mapa de calor cambia poco: vive 3 veces más.
+        this.franjas = new CacheBreve<>(Duration.ofSeconds(cacheSegundos), 3000);
+        this.mapasCalor = new CacheBreve<>(Duration.ofSeconds(cacheSegundos * 3L), 1);
     }
 
     @Override
@@ -222,8 +233,19 @@ public class MovilidadServiceImpl implements MovilidadService {
         return new RecomendacionDto(nombreOrigen, corredor.destino(), corredor.hora(), corredor.lluvia(), mejor, opciones, resumen);
     }
 
+    /** Datos nuevos de afluencia (SOAP, CSV, conteo, sensores, simulación): los promedios guardados ya no sirven. */
+    @EventListener
+    public void alActualizarDatos(DatosActualizadosEvent e) {
+        franjas.limpiar();
+        mapasCalor.limpiar();
+    }
+
     @Override
     public MapaCalorDto mapaCalor() {
+        return mapasCalor.obtener(Boolean.TRUE, this::calcularMapaCalor);
+    }
+
+    private MapaCalorDto calcularMapaCalor() {
         List<Integer> horas = new ArrayList<>();
         for (int h = 5; h <= 22; h++) horas.add(h);
         Map<Long, MapaCalorDto.Fila> filas = new LinkedHashMap<>();
@@ -233,7 +255,7 @@ public class MovilidadServiceImpl implements MovilidadService {
             filas.put(p.getId(), new MapaCalorDto.Fila(p.getId(), p.getNombre(), p.getOrden(), valores));
         }
         jdbc.query("""
-                SELECT a.parada_id, EXTRACT(HOUR FROM a.registrado_en AT TIME ZONE 'America/Guayaquil')::int AS h,
+                SELECT a.parada_id, a.minuto_quito / 60 AS h,
                        ROUND(AVG(a.personas_espera) * 100.0 / MAX(p.capacidad))::int AS pct
                 FROM afluencia a JOIN parada p ON p.id = a.parada_id
                 GROUP BY a.parada_id, h
@@ -279,6 +301,10 @@ public class MovilidadServiceImpl implements MovilidadService {
      */
     private Map<Long, double[]> promedioFranja(int minuto, ZonedDateTime ahora) {
         boolean finDeSemana = ahora.getDayOfWeek().getValue() >= 6;
+        return franjas.obtener(minuto * 2 + (finDeSemana ? 1 : 0), () -> consultarFranja(minuto, finDeSemana));
+    }
+
+    private Map<Long, double[]> consultarFranja(int minuto, boolean finDeSemana) {
         Map<Long, double[]> m = new HashMap<>();
         jdbc.query("""
                 SELECT parada_id,
@@ -291,12 +317,13 @@ public class MovilidadServiceImpl implements MovilidadService {
                              AND registrado_en >= now() - INTERVAL '56 days'
                              AND (EXTRACT(ISODOW FROM registrado_en AT TIME ZONE 'America/Guayaquil') >= 6) = ? AS es_real
                     FROM afluencia
-                    WHERE ABS(EXTRACT(EPOCH FROM ((registrado_en AT TIME ZONE 'America/Guayaquil')::time - make_time(?, ?, 0)))) <= 1200
+                    WHERE minuto_quito BETWEEN ? AND ?
+                      AND ABS(EXTRACT(EPOCH FROM ((registrado_en AT TIME ZONE 'America/Guayaquil')::time - make_time(?, ?, 0)))) <= 1200
                 ) f
                 GROUP BY parada_id
                 """, rs -> {
             m.put(rs.getLong("parada_id"), new double[]{rs.getDouble("prom_real"), rs.getLong("n_real"), rs.getDouble("prom_total")});
-        }, finDeSemana, minuto / 60, minuto % 60);
+        }, finDeSemana, minuto - 21, minuto + 20, minuto / 60, minuto % 60);
         return m;
     }
 
