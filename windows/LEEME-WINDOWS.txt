@@ -1,0 +1,30 @@
+TroleTrace CRM - Cómo correrlo en Windows
+=========================================
+
+1) Instala (una sola vez)
+   - JDK 21 o superior ........ https://adoptium.net  (marca "Set JAVA_HOME" y "Add to PATH")
+   - Node.js 20 o superior .... https://nodejs.org   (versión LTS)
+   - PostgreSQL 16 + pgAdmin 4  https://www.postgresql.org/download/windows/
+   No hace falta Maven: el proyecto trae mvnw.cmd.
+
+2) Base de datos (elige una)
+   a) windows\crear-base-desde-bd-sql.bat -> crea la base "troletrace" con docs\bd.sql (esquema + semilla).
+   b) pgAdmin 4 > Query Tool > database\crear-base.sql > F5, y Flyway crea las tablas al arrancar el backend.
+
+3) Levantar todo
+   windows\iniciar-desarrollo-windows.bat abre tres ventanas:
+     - backend .............. http://localhost:8080  (Swagger: /swagger-ui.html, WSDL: /ws/afluencia?wsdl)
+     - front principal ...... http://localhost:5173  (admin / Admin123!, usuario / Usuario123!)
+     - sistema externo SOAP . http://localhost:5174  (ContaBus: manda los CSV de datos-carga por lotes)
+   O compila un solo .jar: windows\compilar-windows.bat y luego windows\ejecutar-jar-windows.bat.
+
+4) Variables de entorno (opcionales en desarrollo)
+   TROLETRACE_JWT_SECRET, TROLETRACE_ADMIN_PASSWORD, TROLETRACE_SOAP_CLAVE, DB_URL, DB_USER, DB_PASSWORD.
+   Ejemplo:  set TROLETRACE_SOAP_CLAVE=MiClave2026   (antes de abrir el backend)
+
+5) Insomnia: Application > Import > docs\insomnia-troletrace.json
+
+Problemas frecuentes
+   - "password authentication failed": no se creó el usuario troletrace (paso 2).
+   - Puerto 5432 ocupado: set DB_URL=jdbc:postgresql://localhost:5433/troletrace
+   - "JAVA_HOME is not defined": reinstala el JDK marcando "Set JAVA_HOME" y abre una ventana nueva.

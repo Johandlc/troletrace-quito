@@ -21,6 +21,7 @@ troletrace/
 ├── carga/              k6: prueba de sobrecarga del ambiente de producción
 ├── docker-compose.yml  (opcional) PostgreSQL 16 + pgAdmin 4 · docker-compose.prod.yml (producción)
 ├── Dockerfile          una sola imagen: Spring Boot sirve la API y el frontend compilado
+├── windows/           .bat para crear la base, levantar todo (8080, 5173, 5174) o compilar el .jar
 └── .github/workflows/  CI · prueba de sobrecarga (k6) · prueba de saturación (sistema externo SOAP)
 ```
 
