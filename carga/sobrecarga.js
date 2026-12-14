@@ -3,11 +3,11 @@
 //   k6 run -e BASE=http://localhost:8080 -e ADMIN_PASS=... -e PERFIL=sobrecarga carga/sobrecarga.js
 //
 // Dos grupos de usuarios al mismo tiempo, como en la vida real:
-//  · pasajeros: cada usuario virtual abre la página, crea su cuenta (rol USUARIO, con CSRF y sesión, igual que el
-//    navegador) y luego consulta el corredor cada 1–3 s: estado de las paradas, recomendación, paradas, unidades,
-//    mapa de calor. La cantidad de pasajeros sube según el PERFIL.
-//  · administrador: mientras tanto lanza las cargas SOAP de 2 000, 5 000, 10 000 y 100 000 registros, espera a que
-//    terminen y comprueba que guardados + rechazados = registros enviados (nada se pierde aunque el sitio esté saturado).
+//  · pasajeros: cada usuario virtual abre la página, crea su cuenta (rol USUARIO; recibe su JWT, igual que el
+//    navegador) y luego consulta el corredor cada 1–3 s con "Authorization: Bearer": estado de las paradas,
+//    recomendación, paradas, unidades, mapa de calor. La cantidad de pasajeros sube según el PERFIL.
+//  · sistema externo: mientras tanto envía por SOAP (EnviarLote, lotes de 1 000) el CSV de 10 000 lecturas y comprueba
+//    que insertadas + duplicadas + rechazadas = filas enviadas (nada se pierde aunque el sitio esté saturado).
 //
 // Perfiles: humo (10 usuarios, 1 min) · carga (100 usuarios) · sobrecarga (sube hasta 500) · pico (600 de golpe).
 import http from 'k6/http'
@@ -20,7 +20,9 @@ const API = `${BASE}/api/v1`
 const ADMIN_USER = __ENV.ADMIN_USER || 'admin'
 const ADMIN_PASS = __ENV.ADMIN_PASS || 'Admin-Prod-2026'
 const PERFIL = __ENV.PERFIL || 'sobrecarga'
-const CARGAS = (__ENV.CARGAS || '2000,5000,10000,100000').split(',').filter(Boolean).map(Number)
+const SOAP_SISTEMA = __ENV.SOAP_SISTEMA || 'EPMTPQ-CONTADORES'
+const SOAP_CLAVE = __ENV.SOAP_CLAVE || 'Contadores-Dev-2026'
+const CSV = open('../datos-carga/afluencia_10000.csv').split('\n').slice(1).filter(Boolean).map((l, i) => ({ linea: i + 2, c: l.split(',') }))
 
 const PERFILES = {
   humo: [{ duration: '1m', target: 10 }],
@@ -35,13 +37,15 @@ const INICIO_CARGAS = { humo: '20s', carga: '1m30s', sobrecarga: '4m', pico: '50
 if (!PERFILES[PERFIL]) fail(`PERFIL desconocido: ${PERFIL}`)
 
 const ENDPOINTS = ['portada', 'registro', 'estado', 'recomendacion', 'paradas', 'unidades', 'mapa_calor', 'me']
+let token = null // JWT de este usuario virtual (cada VU es un navegador distinto)
+const auth = () => ({ Authorization: `Bearer ${token}` })
 const umbralesPorEndpoint = Object.fromEntries(ENDPOINTS.map((n) => [`http_req_duration{nombre:${n}}`, ['p(95)<3000']]))
 
 export const options = {
   scenarios: {
     pasajeros: { executor: 'ramping-vus', exec: 'pasajero', startVUs: 0, stages: PERFILES[PERFIL], gracefulRampDown: '20s' },
     // las cargas SOAP arrancan cuando ya hay muchos pasajeros conectados (en sobrecarga: ~300 usuarios)
-    administrador: { executor: 'per-vu-iterations', exec: 'administrador', vus: 1, iterations: 1, startTime: __ENV.CARGAS_INICIO || INICIO_CARGAS[PERFIL], maxDuration: '25m' },
+    administrador: { executor: 'per-vu-iterations', exec: 'sistemaExterno', vus: 1, iterations: 1, startTime: __ENV.CARGAS_INICIO || INICIO_CARGAS[PERFIL], maxDuration: '25m' },
   },
   thresholds: {
     'http_req_failed{grupo:pasajero}': ['rate<0.01'],
@@ -50,7 +54,6 @@ export const options = {
     cargas_completas: ['rate==1'],
     ...umbralesPorEndpoint,
   },
-  noCookiesReset: true, // como un navegador: la cookie de sesión se conserva entre consultas
   summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
   setupTimeout: '2m',
 }
@@ -61,14 +64,10 @@ const cargaGuardados = new Counter('carga_soap_guardados')
 const cargaRechazados = new Counter('carga_soap_rechazados')
 const cargasCompletas = new Rate('cargas_completas')
 
-const xsrf = () => {
-  const c = http.cookieJar().cookiesForURL(BASE)['XSRF-TOKEN']
-  return c && c[0]
-}
 function post(url, cuerpo, tags) {
-  if (!xsrf()) http.get(`${API}/auth/csrf`, { tags: { ...tags, nombre: 'csrf' } })
-  return http.post(url, JSON.stringify(cuerpo), { headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': xsrf() }, tags })
+  return http.post(url, JSON.stringify(cuerpo), { headers: { 'Content-Type': 'application/json', ...(token ? auth() : {}) }, tags })
 }
+const get = (url, tags) => http.get(url, { headers: auth(), tags })
 const vistos = {}
 function verificar(r, nombre, esperado = 200) {
   const ok = check(r, { [`${nombre} responde ${esperado}`]: (x) => x.status === esperado })
@@ -84,12 +83,13 @@ function verificar(r, nombre, esperado = 200) {
 function entrarAdmin(tags) {
   const r = post(`${API}/auth/login`, { username: ADMIN_USER, password: ADMIN_PASS }, { ...tags, nombre: 'login' })
   if (r.status !== 200) fail(`No pude entrar como ${ADMIN_USER}: HTTP ${r.status} ${r.body}`)
+  token = r.json('data.token')
 }
 
 export function setup() {
   const tags = { grupo: 'preparacion' }
   entrarAdmin(tags)
-  const r = http.get(`${API}/paradas`, { tags })
+  const r = get(`${API}/paradas`, tags)
   const paradas = r.json('data').filter((p) => p.activa).map((p) => p.id)
   if (!paradas.length) fail('La base no tiene paradas')
   return { paradas, inicio: Date.now() }
@@ -100,50 +100,57 @@ export function pasajero(datos) {
   const tags = { grupo: 'pasajero' }
   if (exec.vu.iterationInScenario === 0) {
     verificar(http.get(`${BASE}/`, { tags: { ...tags, nombre: 'portada' } }), 'portada')
-    http.get(`${API}/auth/csrf`, { tags: { ...tags, nombre: 'csrf' } })
     const usuario = `k6_${exec.vu.idInTest}_${Date.now().toString(36)}`
     const r = post(`${API}/auth/registro`, { username: usuario, nombre: `Pasajero ${exec.vu.idInTest}`, password: 'Pasajero2026' }, { ...tags, nombre: 'registro' })
     if (!verificar(r, 'registro', 201)) { sleep(2); return }
+    token = r.json('data.token')
   }
+  if (!token) { sleep(2); return }
   const p = datos.paradas
   const origen = p[Math.floor(Math.random() * p.length)]
   const destino = p[Math.floor(Math.random() * p.length)]
-  verificar(http.get(`${API}/movilidad/estado?destinoId=${destino}`, { tags: { ...tags, nombre: 'estado' } }), 'estado')
+  verificar(get(`${API}/movilidad/estado?destinoId=${destino}`, { ...tags, nombre: 'estado' }), 'estado')
   sleep(0.5 + Math.random())
-  verificar(http.get(`${API}/movilidad/recomendacion?origenId=${origen}&destinoId=${destino}`, { tags: { ...tags, nombre: 'recomendacion' } }), 'recomendacion')
+  verificar(get(`${API}/movilidad/recomendacion?origenId=${origen}&destinoId=${destino}`, { ...tags, nombre: 'recomendacion' }), 'recomendacion')
   const azar = Math.random()
-  if (azar < 0.3) verificar(http.get(`${API}/paradas`, { tags: { ...tags, nombre: 'paradas' } }), 'paradas')
-  else if (azar < 0.5) verificar(http.get(`${API}/unidades`, { tags: { ...tags, nombre: 'unidades' } }), 'unidades')
-  else if (azar < 0.65) verificar(http.get(`${API}/movilidad/mapa-calor`, { tags: { ...tags, nombre: 'mapa_calor' } }), 'mapa_calor')
-  else if (azar < 0.75) verificar(http.get(`${API}/auth/me`, { tags: { ...tags, nombre: 'me' } }), 'me')
+  if (azar < 0.3) verificar(get(`${API}/paradas`, { ...tags, nombre: 'paradas' }), 'paradas')
+  else if (azar < 0.5) verificar(get(`${API}/unidades`, { ...tags, nombre: 'unidades' }), 'unidades')
+  else if (azar < 0.65) verificar(get(`${API}/movilidad/mapa-calor`, { ...tags, nombre: 'mapa_calor' }), 'mapa_calor')
+  else if (azar < 0.75) verificar(get(`${API}/auth/me`, { ...tags, nombre: 'me' }), 'me')
   sleep(1 + Math.random() * 2)
 }
 
-// --------------------------------------------------------------------------------------------- administrador
-export function administrador() {
-  const tags = { grupo: 'administrador' }
-  entrarAdmin(tags)
-  for (const cantidad of CARGAS) {
-    const t0 = Date.now()
-    const r = post(`${API}/cargas/simular-soap`, { cantidad, porcentajeErrores: 5 }, { ...tags, nombre: 'simular_soap' })
-    if (!verificar(r, `carga ${cantidad} aceptada`, 202)) { cargasCompletas.add(false, { cantidad: String(cantidad) }); continue }
-    const id = r.json('data.id')
-    let c = r.json('data')
-    while (c.estado === 'EN_PROCESO' && Date.now() - t0 < 20 * 60000) {
-      sleep(2)
-      const s = http.get(`${API}/cargas/${id}`, { tags: { ...tags, nombre: 'avance_carga' } })
-      if (s.status === 200) c = s.json('data')
-    }
-    const ms = Date.now() - t0
-    const cuadra = c.guardados + c.rechazados === cantidad
-    const ok = c.estado !== 'EN_PROCESO' && c.estado !== 'FALLIDA' && cuadra
-    cargasCompletas.add(ok, { cantidad: String(cantidad) })
-    check(c, { [`carga ${cantidad}: guardados + rechazados = ${cantidad}`]: () => cuadra })
-    cargaMs.add(ms, { cantidad: String(cantidad) })
-    cargaGuardados.add(c.guardados, { cantidad: String(cantidad) })
-    cargaRechazados.add(c.rechazados, { cantidad: String(cantidad) })
-    console.log(`CARGA|${cantidad}|${c.estado}|${c.guardados}|${c.rechazados}|${ms}|${c.duracionMs}|${(c.mensaje || '').replace(/\|/g, '/')}`)
+// --------------------------------------------------------------------------------------------- sistema externo (SOAP)
+const esc = (x) => String(x ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+function sobre(cuerpo) {
+  return `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:t="urn:troletrace:afluencia:v1"><soap:Header><t:Credencial><t:sistema>${SOAP_SISTEMA}</t:sistema><t:clave>${esc(SOAP_CLAVE)}</t:clave></t:Credencial></soap:Header><soap:Body>${cuerpo}</soap:Body></soap:Envelope>`
+}
+export function sistemaExterno() {
+  const tags = { grupo: 'sistema_externo' }
+  const t0 = Date.now()
+  const lote = 1000
+  let idCarga = null
+  let suma = 0
+  for (let i = 0; i < CSV.length; i += lote) {
+    const filas = CSV.slice(i, i + lote)
+    const ultimo = i + lote >= CSV.length
+    const regs = filas.map(({ linea, c }) => `<t:registro linea="${linea}"><t:codigoParada>${esc(c[0])}</t:codigoParada><t:fechaHora>${esc(c[1])}</t:fechaHora><t:personasEspera>${esc(c[2])}</t:personasEspera>${c[3] ? `<t:ingresos>${esc(c[3])}</t:ingresos>` : ''}${c[4] ? `<t:salidas>${esc(c[4])}</t:salidas>` : ''}${c[5] ? `<t:sentido>${esc(c[5])}</t:sentido>` : ''}</t:registro>`).join('')
+    const cab = idCarga ? `<t:idCarga>${idCarga}</t:idCarga>` : `<t:archivo>k6-afluencia_10000.csv</t:archivo><t:totalFilas>${CSV.length}</t:totalFilas>`
+    const r = http.post(`${BASE}/ws/afluencia`, sobre(`<t:EnviarLoteRequest>${cab}<t:numeroLote>${i / lote + 1}</t:numeroLote><t:ultimo>${ultimo}</t:ultimo><t:registros>${regs}</t:registros></t:EnviarLoteRequest>`),
+      { headers: { 'Content-Type': 'text/xml; charset=utf-8' }, tags: { ...tags, nombre: 'enviar_lote' }, timeout: '120s' })
+    if (!verificar(r, 'lote SOAP', 200)) { cargasCompletas.add(false); return }
+    const v = (n) => Number((new RegExp(`<${n}>(\\d+)</${n}>`).exec(r.body) || [])[1] || 0)
+    idCarga = v('idCarga')
+    suma += v('insertados') + v('duplicados') + v('rechazados')
+    cargaGuardados.add(v('insertados'))
+    cargaRechazados.add(v('rechazados'))
   }
+  const ms = Date.now() - t0
+  const cuadra = suma === CSV.length
+  cargasCompletas.add(cuadra)
+  check(null, { [`carga SOAP: insertadas + duplicadas + rechazadas = ${CSV.length}`]: () => cuadra })
+  cargaMs.add(ms)
+  console.log(`CARGA|${CSV.length}|${idCarga}|${suma}|${ms}`)
 }
 
 // --------------------------------------------------------------------------------------------- resumen

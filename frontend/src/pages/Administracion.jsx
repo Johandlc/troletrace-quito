@@ -3,7 +3,8 @@
 // Sólo el rol ADMIN entra aquí (el backend lo exige en cada endpoint).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { DataGrid, GridActionsCellItem } from '@mui/x-data-grid'
-import { Modal, TextInput, NumberInput, Select, Switch, PasswordInput } from '@mantine/core'
+import { Modal } from '@mantine/core'
+import FormularioRegistro from '@/components/FormularioRegistro'
 import { Pencil, Trash2, Plus, Upload } from 'lucide-react'
 import { ImportarCsv } from '@/components/ImportarCsv'
 import { useStore } from '@/store'
@@ -29,11 +30,11 @@ function tablas(paradas, rutas) {
       ['codigo', 'Código', 'texto', true], ['nombre', 'Nombre', 'texto', true], ['descripcion', 'Descripción', 'texto'],
       ['paradaOrigenId', 'Parada de origen', 'parada', true, P], ['paradaDestinoId', 'Parada de destino', 'parada', true, P],
       ['color', 'Color (#RRGGBB)', 'texto'], ['frecuenciaMin', 'Frecuencia (min)', 'entero', true], ['horaInicio', 'Hora de inicio', 'hora', true],
-      ['horaFin', 'Hora de fin', 'hora', true], ['velocidadKmh', 'Velocidad (km/h)', 'numero'], ['activa', 'Activa', 'bool'],
+      ['horaFin', 'Hora de fin', 'hora', true], ['velocidadKmh', 'Velocidad (km/h)', 'numero'], ['tarifa', 'Tarifa (USD)', 'numero', true], ['activa', 'Activa', 'bool'],
     ] },
     unidades: { titulo: 'Unidades', campos: [
       ['codigo', 'Código', 'texto', true], ['modelo', 'Modelo', 'texto', true], ['capacidad', 'Capacidad', 'entero', true],
-      ['estado', 'Estado', 'opciones', true, ['OPERATIVA', 'MANTENIMIENTO', 'FUERA_SERVICIO']], ['rutaId', 'Ruta', 'ruta', false, R],
+      ['estado', 'Estado', 'opciones', true, ['OPERATIVA', 'MANTENIMIENTO', 'FUERA_SERVICIO']], ['rutaId', 'Ruta (1 ruta → N unidades)', 'ruta', true, R],
       ['paradaActualId', 'Parada actual', 'parada', false, P], ['ocupacion', 'Ocupación (personas)', 'entero'], ['anio', 'Año', 'entero'],
     ] },
     afluencias: { titulo: 'Afluencia', paginada: true, campos: [
@@ -62,11 +63,11 @@ function tablas(paradas, rutas) {
     ] },
     avisos: { titulo: 'Avisos', campos: [
       ['usuarioId', 'Usuario (id)', 'entero', true], ['paradaId', 'Parada', 'parada', true, P], ['umbralPct', 'Avisar bajo (%)', 'entero', true],
-      ['horaDesde', 'Desde (HH:mm)', 'texto'], ['horaHasta', 'Hasta (HH:mm)', 'texto'], ['activo', 'Activo', 'bool'], ['ultimoEnvio', 'Último envío', 'fechahora', false, null, true],
+      ['horaDesde', 'Desde', 'hora'], ['horaHasta', 'Hasta', 'hora'], ['activo', 'Activo', 'bool'], ['ultimoEnvio', 'Último envío', 'fechahora', false, null, true],
     ] },
     cargas: { titulo: 'Cargas SOAP', sinAlta: true, campos: [
-      ['tipo', 'Origen', 'texto', false, null, true], ['solicitados', 'Registros', 'entero', false, null, true], ['guardados', 'Guardados', 'entero', false, null, true],
-      ['rechazados', 'No guardados', 'entero', false, null, true], ['estado', 'Estado', 'texto', false, null, true], ['mensaje', 'Mensaje', 'texto'],
+      ['tipo', 'Origen', 'texto', false, null, true], ['sistemaExterno', 'Sistema externo', 'texto', false, null, true], ['solicitados', 'Registros', 'entero', false, null, true], ['guardados', 'Insertados', 'entero', false, null, true],
+      ['duplicados', 'Duplicados', 'entero', false, null, true], ['rechazados', 'Rechazados', 'entero', false, null, true], ['estado', 'Estado', 'texto', false, null, true], ['mensaje', 'Mensaje', 'texto'],
       ['iniciadoEn', 'Inicio', 'fechahora', false, null, true],
     ] },
     usuarios: { titulo: 'Usuarios', soloApi: true, campos: [
@@ -142,23 +143,22 @@ export default function Administracion() {
 
   const abrir = (fila) => {
     const valores = {}
-    for (const [f, , tipo] of def.campos) valores[f] = fila ? aInput(tipo, fila[f]) : (tipo === 'bool' ? f !== 'atendida' : '')
+    for (const [f, , tipo] of def.campos) valores[f] = fila ? aInput(tipo, fila[f]) : (tipo === 'bool' ? f !== 'atendida' : f === 'tarifa' ? 0.35 : '')
     setDialogo({ fila, valores })
   }
-  const guardar = async () => {
-    const { fila, valores } = dialogo
+  // Lo llama el formulario ya validado; si el back responde 400/409 el error vuelve al formulario.
+  const guardar = async (valores) => {
+    const { fila } = dialogo
     const cuerpo = {}
     for (const [f, , tipo, , , soloLectura] of def.campos) {
       if (soloLectura === true || (soloLectura === 'edicion' && fila) || (soloLectura === 'alta' && !fila)) continue
       cuerpo[f] = deInput(tipo, valores[f])
     }
-    try {
-      if (fila) await api.actualizar(tabla, fila.id, cuerpo)
-      else await api.crear(tabla, cuerpo)
-      avisar(fila ? 'Cambios guardados' : 'Registro creado')
-      setDialogo(null)
-      if (['paradas', 'rutas'].includes(tabla)) await refrescar(); else cargar()
-    } catch (e) { avisar(e.message, 'error') }
+    if (fila) await api.actualizar(tabla, fila.id, cuerpo)
+    else await api.crear(tabla, cuerpo)
+    avisar(fila ? 'Cambios guardados' : 'Registro creado')
+    setDialogo(null)
+    if (['paradas', 'rutas'].includes(tabla)) await refrescar(); else cargar()
   }
   const borrar = (fila) => setPorBorrar(fila)
   const confirmarBorrado = async () => {
@@ -203,32 +203,10 @@ export default function Administracion() {
 
       <Modal opened={!!dialogo} onClose={() => setDialogo(null)} size="lg" radius="lg" centered
         title={<span className="display text-xl font-extrabold text-quito-azul">{dialogo?.fila ? `Editar ${def.titulo.toLowerCase()} #${dialogo.fila.id}` : `Nuevo registro en ${def.titulo.toLowerCase()}`}</span>}>
-        <form onSubmit={(e) => { e.preventDefault(); guardar() }}>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {dialogo && def.campos.map(([f, h, tipo, req, opts, soloLectura]) => {
-              const bloqueado = soloLectura === true || (soloLectura === 'edicion' && dialogo.fila)
-              if (soloLectura === 'alta' && !dialogo.fila) return null
-              const v = dialogo.valores[f]
-              const set = (x) => setDialogo((d) => ({ ...d, valores: { ...d.valores, [f]: x } }))
-              const requerido = req && !(tipo === 'clave' && dialogo.fila)
-              const ancho = f === 'mensaje' || f === 'descripcion' || f === 'texto' ? 'sm:col-span-2' : ''
-              if (tipo === 'bool') return <Switch key={f} className="self-end pb-2" checked={!!v} onChange={(e) => set(e.currentTarget.checked)} label={h} disabled={bloqueado} />
-              if (tipo === 'opciones' || tipo === 'parada' || tipo === 'ruta') {
-                const data = tipo === 'opciones' ? opts : opts.map((o) => ({ value: String(o.value), label: o.label }))
-                return <Select key={f} className={ancho} label={h} required={requerido} disabled={bloqueado} searchable={tipo !== 'opciones'} data={data}
-                  value={v === '' || v == null ? null : String(v)} onChange={(x) => set(x ?? '')} />
-              }
-              if (tipo === 'numero' || tipo === 'entero') return <NumberInput key={f} className={ancho} label={h} required={requerido} disabled={bloqueado} value={v ?? ''} onChange={(x) => set(x)} decimalScale={tipo === 'entero' ? 0 : 6} decimalSeparator="." />
-              if (tipo === 'clave') return <PasswordInput key={f} className={ancho} label={h} required={requerido} value={v ?? ''} onChange={(e) => set(e.currentTarget.value)} autoComplete="new-password" />
-              const tipoHtml = tipo === 'fechahora' ? 'datetime-local' : tipo === 'fecha' ? 'date' : tipo === 'hora' ? 'time' : 'text'
-              return <TextInput key={f} className={ancho} label={h} required={requerido} disabled={bloqueado} type={tipoHtml} value={v ?? ''} onChange={(e) => set(e.currentTarget.value)} />
-            })}
-          </div>
-          <div className="mt-6 flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setDialogo(null)}>Cancelar</Button>
-            <Button type="submit">{dialogo?.fila ? 'Guardar cambios' : 'Crear registro'}</Button>
-          </div>
-        </form>
+        {dialogo && (
+          <FormularioRegistro key={`${tabla}-${dialogo.fila?.id ?? 'nuevo'}`} tabla={tabla} def={def} fila={dialogo.fila} valores={dialogo.valores}
+            paradas={paradas} rutas={rutas} onGuardar={guardar} onCancelar={() => setDialogo(null)} />
+        )}
       </Modal>
 
       <Modal opened={!!porBorrar} onClose={() => setPorBorrar(null)} centered radius="lg" size="sm" title={<span className="font-bold text-tinta">¿Eliminar el registro #{porBorrar?.id}?</span>}>

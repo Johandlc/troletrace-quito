@@ -3,7 +3,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router'
 import { AnimatePresence, motion } from 'motion/react'
-import { Home, Navigation, Activity, Box, Route as RouteIcon, FlaskConical, Plug, Database, LogOut, Menu, X, Server, HardDrive, ShieldCheck, UserRound, Lock, Search, Hand, FileBarChart, Sun, Moon, Monitor, WifiOff, RefreshCw, Download } from 'lucide-react'
+import { Home, Navigation, Activity, Box, Route as RouteIcon, FlaskConical, Plug, Database, LogOut, Menu, X, Server, HardDrive, ShieldCheck, UserRound, Lock, Search, Hand, Bus, FileBarChart, Sun, Moon, Monitor, WifiOff, RefreshCw, Download } from 'lucide-react'
 import { useStore } from './store'
 import { Logo } from './components/Logo'
 import { Button } from './components/ui/button'
@@ -21,6 +21,7 @@ const Simulacion = lazy(() => import('./pages/Simulacion'))
 const Integracion = lazy(() => import('./pages/Integracion'))
 const Administracion = lazy(() => import('./pages/Administracion'))
 const Conteo = lazy(() => import('./pages/Conteo'))
+const Abordaje = lazy(() => import('./pages/Abordaje'))
 const Reportes = lazy(() => import('./pages/Reportes'))
 import { VigilanteAvisos } from './components/Avisos'
 import { useTema } from './lib/tema'
@@ -35,6 +36,7 @@ const MENU = [
   { to: '/corredor-3d', etiqueta: 'Corredor en 3D', corto: '3D', icon: Box },
   { to: '/rutas', etiqueta: 'Rutas y tiempos', corto: 'Rutas', icon: RouteIcon },
   { to: '/conteo', etiqueta: 'Conteo en campo', icon: Hand, grupo: 'Administración' },
+  { to: '/abordaje', etiqueta: 'Abordaje de unidades', icon: Bus, grupo: 'Administración' },
   { to: '/reportes', etiqueta: 'Reportes', icon: FileBarChart, grupo: 'Administración' },
   { to: '/simulacion', etiqueta: 'Simulación', icon: FlaskConical, grupo: 'Administración' },
   { to: '/integraciones', etiqueta: 'Integraciones', icon: Plug, grupo: 'Administración' },
@@ -164,6 +166,7 @@ export default function App() {
               <Route path="/corredor-3d" element={<Vista3D />} />
               <Route path="/rutas" element={<Rutas />} />
               <Route path="/conteo" element={<Protegida ruta="/conteo"><Conteo /></Protegida>} />
+              <Route path="/abordaje" element={<Protegida ruta="/abordaje"><Abordaje /></Protegida>} />
               <Route path="/reportes" element={<Protegida ruta="/reportes"><Reportes /></Protegida>} />
               <Route path="/simulacion" element={<Protegida ruta="/simulacion"><Simulacion /></Protegida>} />
               <Route path="/integraciones" element={<Protegida ruta="/integraciones"><Integracion /></Protegida>} />

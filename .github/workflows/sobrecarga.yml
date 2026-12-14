@@ -1,7 +1,7 @@
 name: Prueba de sobrecarga (producción)
 
 # Levanta el ambiente de PRODUCCIÓN (la misma imagen Docker de Render, perfil prod, PostgreSQL 16) y lo somete a
-# pasajeros virtuales con k6 mientras el administrador hace cargas SOAP de 2 000 a 100 000 registros.
+# pasajeros virtuales con k6 mientras el sistema externo envía por SOAP el CSV de 10 000 lecturas.
 # Se lanza a mano: Actions → "Prueba de sobrecarga (producción)" → Run workflow, o `gh workflow run sobrecarga.yml -f perfil=pico`.
 on:
   workflow_dispatch:
@@ -11,9 +11,6 @@ on:
         default: sobrecarga
         type: choice
         options: [humo, carga, sobrecarga, pico]
-      cargas:
-        description: "Cargas SOAP del administrador (separadas por coma)"
-        default: "2000,5000,10000,100000"
       pool:
         description: "Conexiones a PostgreSQL (DB_POOL)"
         default: "10"
@@ -25,6 +22,7 @@ jobs:
     timeout-minutes: 45
     env:
       TROLETRACE_ADMIN_PASSWORD: Sobrecarga-${{ github.run_id }}
+      TROLETRACE_SOAP_CLAVE: Contadores-${{ github.run_id }}
       DB_POOL: ${{ inputs.pool }}
     steps:
       - uses: actions/checkout@v4
@@ -47,7 +45,7 @@ jobs:
         run: |
           set -o pipefail
           k6 run --quiet -e BASE=http://localhost:8080 -e ADMIN_PASS="$TROLETRACE_ADMIN_PASSWORD" \
-            -e PERFIL=${{ inputs.perfil }} -e CARGAS=${{ inputs.cargas }} sobrecarga.js 2>&1 | tee resultados/k6.log
+            -e PERFIL=${{ inputs.perfil }} -e SOAP_CLAVE="$TROLETRACE_SOAP_CLAVE" sobrecarga.js 2>&1 | tee resultados/k6.log
 
       - name: Estado de la base al terminar
         if: always()

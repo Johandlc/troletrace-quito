@@ -22,6 +22,7 @@ export const PANTALLAS = {
   '/corredor-3d': ['ADMIN', 'USUARIO'],
   '/rutas': ['ADMIN', 'USUARIO'],
   '/conteo': ['ADMIN'],
+  '/abordaje': ['ADMIN'],
   '/reportes': ['ADMIN'],
   '/simulacion': ['ADMIN'],
   '/integraciones': ['ADMIN'],

@@ -17,3 +17,5 @@ logs/
 troletrace-quito/
 frontend/dev-dist/
 carga/resultados/
+simulador-externo/node_modules
+simulador-externo/dist/

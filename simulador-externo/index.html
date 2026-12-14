@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ContaBus · sistema externo de contadores (simulado)</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2314191C'/><text x='16' y='22' font-family='monospace' font-size='15' text-anchor='middle' fill='%23F2A900'>CB</text></svg>" />
+</head>
+<body>
+  <header class="barra">
+    <div class="marca">
+      <span class="logo" aria-hidden="true">CB</span>
+      <div>
+        <strong>ContaBus</strong>
+        <span>Contadores de pasajeros · sistema externo simulado</span>
+      </div>
+    </div>
+    <p class="destino">Envía a <b>TroleTrace</b> por SOAP · <a id="enlace-wsdl" href="/ws/afluencia?wsdl" target="_blank" rel="noreferrer">ver WSDL</a> · <span id="estado-conexion">sin probar</span></p>
+  </header>
+
+  <main class="rejilla">
+    <section class="panel" aria-labelledby="t-conexion">
+      <h2 id="t-conexion">Conexión</h2>
+      <label>Servicio SOAP <input id="url" value="/ws/afluencia" spellcheck="false" /></label>
+      <div class="dos">
+        <label>Sistema <input id="sistema" value="EPMTPQ-CONTADORES" spellcheck="false" /></label>
+        <label>Clave <input id="clave" type="password" value="Contadores-Dev-2026" /></label>
+      </div>
+      <p class="nota">La credencial viaja en la cabecera del sobre. En TroleTrace se define con TROLETRACE_SOAP_SISTEMA y TROLETRACE_SOAP_CLAVE.</p>
+
+      <h2>Carga</h2>
+      <fieldset class="archivos">
+        <legend>Archivo CSV</legend>
+        <label class="opcion"><input type="radio" name="archivo" value="afluencia_10000.csv" checked /> 10 000 filas válidas</label>
+        <label class="opcion"><input type="radio" name="archivo" value="afluencia_50000.csv" /> 50 000 filas, ~2 % con errores</label>
+        <label class="opcion"><input type="radio" name="archivo" value="propio" /> Otro archivo <input id="archivo-propio" type="file" accept=".csv,text/csv" /></label>
+      </fieldset>
+      <div class="tres">
+        <label>Filas por lote <input id="lote" type="number" min="1" max="5000" value="1000" /></label>
+        <label>Lotes en paralelo <input id="paralelo" type="number" min="1" max="8" value="1" /></label>
+        <label>Sistemas a la vez <input id="sistemas" type="number" min="1" max="5" value="1" /></label>
+      </div>
+      <div class="atajos" role="group" aria-label="Pruebas de la rúbrica">
+        <span>Pruebas:</span>
+        <button type="button" data-prueba="a">a) fila por fila</button>
+        <button type="button" data-prueba="b1">b) lote 100</button>
+        <button type="button" data-prueba="b2">b) lote 1000</button>
+        <button type="button" data-prueba="c">c) 50 000</button>
+        <button type="button" data-prueba="d">d) 3 sistemas</button>
+      </div>
+      <p class="nota" id="nota-sistemas">Con varios sistemas, cada uno envía el mismo archivo con sus fechas movidas una semana: datos distintos, al mismo tiempo.</p>
+      <div class="acciones">
+        <button id="enviar" class="primario" type="button">Enviar por SOAP</button>
+        <button id="detener" type="button" disabled>Detener</button>
+      </div>
+      <p id="error" class="error" role="alert" hidden></p>
+    </section>
+
+    <section class="panel" aria-labelledby="t-avance">
+      <h2 id="t-avance">Avance</h2>
+      <div class="display" aria-live="polite">
+        <div><span id="d-filas">0</span><small>filas enviadas</small></div>
+        <div><span id="d-ritmo">0</span><small>filas por segundo</small></div>
+        <div><span id="d-tiempo">0,0</span><small>segundos</small></div>
+      </div>
+      <div class="barra-avance" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Avance de la carga"><div id="avance"></div></div>
+      <div class="totales">
+        <div class="ok"><b id="t-ins">0</b> insertadas</div>
+        <div class="dup"><b id="t-dup">0</b> duplicadas</div>
+        <div class="mal"><b id="t-rech">0</b> rechazadas</div>
+      </div>
+      <table class="tabla" aria-label="Lotes enviados">
+        <thead><tr><th>Sistema</th><th>Lote</th><th>Filas</th><th>Insert.</th><th>Dup.</th><th>Rech.</th><th>ms</th></tr></thead>
+        <tbody id="lotes"><tr><td colspan="7" class="vacio">Todavía no se envió ningún lote.</td></tr></tbody>
+      </table>
+    </section>
+
+    <section class="panel ancho" aria-labelledby="t-reporte">
+      <h2 id="t-reporte">Resultado (ConsultarCarga)</h2>
+      <div class="consulta">
+        <label>Carga # <input id="id-consulta" type="number" min="1" /></label>
+        <button id="consultar" type="button">Consultar</button>
+      </div>
+      <div id="reporte" class="reporte"><p class="vacio">Al terminar una carga aquí aparece su estado y las filas que no entraron, con su número de línea.</p></div>
+    </section>
+
+    <section class="panel ancho" aria-labelledby="t-mediciones">
+      <h2 id="t-mediciones">Mediciones para el informe de saturación</h2>
+      <table class="tabla" aria-label="Mediciones">
+        <thead><tr><th>Prueba</th><th>Filas</th><th>Lote</th><th>Paralelo</th><th>Sistemas</th><th>Tiempo</th><th>Filas/s</th><th>Insert. / Dup. / Rech.</th></tr></thead>
+        <tbody id="mediciones"></tbody>
+      </table>
+      <div class="acciones">
+        <button id="copiar" type="button">Copiar como Markdown</button>
+        <button id="limpiar" type="button">Borrar mediciones</button>
+      </div>
+      <details>
+        <summary>Último sobre enviado y respuesta</summary>
+        <div class="xml"><pre id="xml-enviado"></pre><pre id="xml-respuesta"></pre></div>
+      </details>
+    </section>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,123 @@
+name: Prueba de saturación (sistema externo SOAP)
+
+# Las 5 pruebas del informe de saturación (docs/informe-saturacion.md), contra el ambiente de PRODUCCIÓN
+# (misma imagen Docker, perfil prod, PostgreSQL 16, 2 CPU y 1 GB para la app). Las cargas las envía ContaBus,
+# el sistema externo simulado, con el mismo cliente SOAP de su pantalla (simulador-externo/cli/cargar.mjs).
+#   a) 10 000 filas, 1 llamada SOAP por fila          b) 10 000 filas en lotes de 100 y de 1 000
+#   c) 50 000 filas (~2 % con errores) con el mejor lote   d) 3 sistemas externos a la vez (pool de 10 y de 3)
+#   e) búsqueda sobre las 60 000 filas con y sin índice (EXPLAIN ANALYZE)
+# Se lanza a mano: Actions → "Prueba de saturación (sistema externo SOAP)" → Run workflow.
+on:
+  workflow_dispatch:
+  push:
+    branches: [saturacion] # empujar a esta rama también la lanza
+
+jobs:
+  saturacion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TROLETRACE_ADMIN_PASSWORD: Saturacion-${{ github.run_id }}
+      TROLETRACE_SOAP_CLAVE: Contadores-${{ github.run_id }}
+      DC: docker compose -f docker-compose.prod.yml
+      URL: http://localhost:8080/ws/afluencia
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+
+      - name: Levantar producción (pool de 10 conexiones)
+        run: |
+          $DC up -d --build --wait --wait-timeout 600
+          curl -fsS "$URL?wsdl" | head -c 200; echo
+
+      - name: Preparar
+        run: |
+          mkdir -p resultados
+          cat > limpiar.sh <<'EOF'
+          docker compose -f docker-compose.prod.yml exec -T db psql -qAt -U troletrace -d troletrace -c "DELETE FROM carga_datos WHERE tipo = 'SOAP'; VACUUM ANALYZE afluencia;"
+          EOF
+          cat > conexiones.sh <<'EOF'
+          # cada 0,2 s: conexiones de la app a PostgreSQL ocupadas (active) y abiertas; se guarda el máximo
+          while true; do
+            docker compose -f docker-compose.prod.yml exec -T db psql -qAt -U troletrace -d troletrace -c \
+              "SELECT count(*) FILTER (WHERE state = 'active'), count(*) FROM pg_stat_activity WHERE datname = 'troletrace' AND pid <> pg_backend_pid() AND application_name NOT LIKE 'psql%'"
+            sleep 0.2
+          done
+          EOF
+          chmod +x limpiar.sh conexiones.sh
+          ./limpiar.sh
+
+      - name: a) Fila por fila (10 000 llamadas SOAP)
+        working-directory: simulador-externo
+        run: node cli/cargar.mjs --url $URL --clave $TROLETRACE_SOAP_CLAVE --csv ../datos-carga/afluencia_10000.csv --lote 1 --prueba "a) Fila por fila" | tee -a ../resultados/pruebas.jsonl && ../limpiar.sh
+
+      - name: b) Por lotes de 100 y de 1 000
+        working-directory: simulador-externo
+        run: |
+          node cli/cargar.mjs --url $URL --clave $TROLETRACE_SOAP_CLAVE --csv ../datos-carga/afluencia_10000.csv --lote 100 --prueba "b) Lote 100" | tee -a ../resultados/pruebas.jsonl && ../limpiar.sh
+          node cli/cargar.mjs --url $URL --clave $TROLETRACE_SOAP_CLAVE --csv ../datos-carga/afluencia_10000.csv --lote 1000 --prueba "b) Lote 1000" | tee -a ../resultados/pruebas.jsonl && ../limpiar.sh
+          node cli/cargar.mjs --url $URL --clave $TROLETRACE_SOAP_CLAVE --csv ../datos-carga/afluencia_10000.csv --lote 5000 --prueba "b) Lote 5000" | tee -a ../resultados/pruebas.jsonl && ../limpiar.sh
+
+      - name: d) 3 sistemas externos a la vez (pool de 10)
+        working-directory: simulador-externo
+        run: |
+          ../conexiones.sh > ../resultados/conexiones-pool10.txt 2>/dev/null & SONDA=$!
+          node cli/cargar.mjs --url $URL --clave $TROLETRACE_SOAP_CLAVE --csv ../datos-carga/afluencia_10000.csv --lote 1000 --paralelo 2 --sistemas 3 --prueba "d) 3 sistemas, pool 10" | tee -a ../resultados/pruebas.jsonl
+          kill $SONDA; ../limpiar.sh
+
+      - name: d) 3 sistemas externos a la vez (pool de 3)
+        working-directory: simulador-externo
+        run: |
+          DB_POOL=3 $DC up -d --wait app
+          ../conexiones.sh > ../resultados/conexiones-pool3.txt 2>/dev/null & SONDA=$!
+          node cli/cargar.mjs --url $URL --clave $TROLETRACE_SOAP_CLAVE --csv ../datos-carga/afluencia_10000.csv --lote 1000 --paralelo 2 --sistemas 3 --prueba "d) 3 sistemas, pool 3" | tee -a ../resultados/pruebas.jsonl
+          kill $SONDA; ../limpiar.sh
+          $DC logs app 2>&1 | grep -ci "connection is not available" > ../resultados/timeouts-pool3.txt || true
+          DB_POOL=10 $DC up -d --wait app
+
+      - name: c) Volumen alto (50 000 filas con ~2 % de errores)
+        working-directory: simulador-externo
+        run: |
+          node cli/cargar.mjs --url $URL --clave $TROLETRACE_SOAP_CLAVE --csv ../datos-carga/afluencia_50000.csv --lote 1000 --prueba "c) 50 000, lote 1000" | tee -a ../resultados/pruebas.jsonl && ../limpiar.sh
+          node cli/cargar.mjs --url $URL --clave $TROLETRACE_SOAP_CLAVE --csv ../datos-carga/afluencia_50000.csv --lote 2000 --paralelo 3 --prueba "c) 50 000, lote 2000 ×3" | tee -a ../resultados/pruebas.jsonl
+
+      - name: e) Búsqueda sobre 50 000+ filas con y sin índice (EXPLAIN ANALYZE)
+        run: |
+          Q1="SELECT id, registrado_en, personas_espera FROM afluencia WHERE parada_id = 10 ORDER BY registrado_en DESC LIMIT 50"
+          Q2="SELECT count(*), round(avg(personas_espera), 1) FROM afluencia WHERE registrado_en >= '2026-11-01' AND registrado_en < '2026-11-02'"
+          $DC exec -T db psql -U troletrace -d troletrace -c "SELECT count(*) AS filas_afluencia FROM afluencia" | tee resultados/explain.txt
+          for Q in "$Q1" "$Q2"; do
+            echo "== CON índice: $Q" | tee -a resultados/explain.txt
+            $DC exec -T db psql -U troletrace -d troletrace -c "EXPLAIN (ANALYZE, BUFFERS) $Q" | tee -a resultados/explain.txt
+            echo "== SIN índice: $Q" | tee -a resultados/explain.txt
+            $DC exec -T db psql -U troletrace -d troletrace -c "BEGIN;
+              ALTER TABLE afluencia DROP CONSTRAINT uq_afluencia_lectura;
+              DROP INDEX ix_afluencia_parada_fecha; DROP INDEX ix_afluencia_fecha; DROP INDEX ix_afluencia_parada_minuto; DROP INDEX ix_afluencia_minuto;
+              EXPLAIN (ANALYZE, BUFFERS) $Q;
+              ROLLBACK;" | tee -a resultados/explain.txt
+          done
+
+      - name: Resumen
+        if: always()
+        run: |
+          {
+            echo "## Prueba de saturación"
+            echo "| Prueba | Filas | Lote | Paralelo | Sistemas | Tiempo (s) | Filas/s | Insertadas | Duplicadas | Rechazadas | Estado |"
+            echo "|---|---|---|---|---|---|---|---|---|---|---|"
+            node -e 'for (const l of require("fs").readFileSync("resultados/pruebas.jsonl","utf8").split("\n").filter(Boolean)) { const r = JSON.parse(l); console.log(`| ${r.prueba} | ${r.filas} | ${r.lote} | ${r.paralelo} | ${r.sistemas} | ${(r.ms/1000).toFixed(1)} | ${r.filasPorSeg} | ${r.insertadas} | ${r.duplicadas} | ${r.rechazadas} | ${r.estado} |`) }'
+            for f in resultados/conexiones-pool*.txt; do
+              echo; echo "**$f** — máximo de conexiones ocupadas / abiertas: $(awk -F'|' 'BEGIN{a=0;t=0} {if($1>a)a=$1; if($2>t)t=$2} END{print a" / "t}' $f)"
+            done
+            echo; echo "Avisos 'Connection is not available' con pool 3: $(cat resultados/timeouts-pool3.txt 2>/dev/null || echo 0)"
+            echo; echo '```'; grep -E "^==|Execution Time|Scan|Index|filas_afluencia|^ +[0-9]+$" resultados/explain.txt; echo '```'
+          } | tee -a $GITHUB_STEP_SUMMARY
+          cat resultados/pruebas.jsonl
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: saturacion, path: resultados/ }
+
+      - name: Bajar el ambiente
+        if: always()
+        run: $DC down -v

@@ -1,0 +1,16 @@
+{
+  "name": "contabus-simulador-externo",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Sistema externo simulado (ContaBus): envía cargas masivas de afluencia a TroleTrace por SOAP",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "cargar": "node cli/cargar.mjs",
+    "test": "node --test cli/soap.test.mjs"
+  },
+  "devDependencies": {
+    "vite": "^7.1.0"
+  }
+}
