@@ -17,11 +17,11 @@ public interface ActividadService {
 
     List<ActividadDto> recientes();
 
-    ActividadDto obtener(String id);
+    ActividadDto obtener(Long id);
 
     ActividadDto crear(ActividadDto dto);
 
-    ActividadDto actualizar(String id, ActividadDto dto);
+    ActividadDto actualizar(Long id, ActividadDto dto);
 
-    void eliminar(String id);
+    void eliminar(Long id);
 }

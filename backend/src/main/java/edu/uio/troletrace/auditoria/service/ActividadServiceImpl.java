@@ -4,7 +4,6 @@ import edu.uio.troletrace.auditoria.dto.ActividadDto;
 import edu.uio.troletrace.auditoria.model.Actividad;
 import edu.uio.troletrace.auditoria.repository.ActividadRepository;
 import edu.uio.troletrace.shared.exception.ResourceNotFoundException;
-import edu.uio.troletrace.shared.util.IdGenerator;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -37,7 +36,6 @@ public class ActividadServiceImpl implements ActividadService {
     @Transactional
     public void registrar(String texto, String tono, String usuario) {
         Actividad a = new Actividad();
-        a.setId(IdGenerator.nuevo("A"));
         a.setFecha(Instant.now());
         a.setTexto(texto.length() > 400 ? texto.substring(0, 400) : texto);
         a.setTono(tono);
@@ -53,7 +51,7 @@ public class ActividadServiceImpl implements ActividadService {
 
     @Transactional(readOnly = true)
     @Override
-    public ActividadDto obtener(String id) {
+    public ActividadDto obtener(Long id) {
         return dto(buscar(id));
     }
 
@@ -61,7 +59,6 @@ public class ActividadServiceImpl implements ActividadService {
     @Override
     public ActividadDto crear(ActividadDto d) {
         Actividad a = new Actividad();
-        a.setId(IdGenerator.nuevo("A"));
         a.setFecha(Instant.now());
         a.setTexto(d.texto());
         a.setTono(d.tono() == null ? "neutral" : d.tono());
@@ -71,7 +68,7 @@ public class ActividadServiceImpl implements ActividadService {
 
     @Transactional
     @Override
-    public ActividadDto actualizar(String id, ActividadDto d) {
+    public ActividadDto actualizar(Long id, ActividadDto d) {
         Actividad a = buscar(id);
         if (d.texto() != null) a.setTexto(d.texto());
         if (d.tono() != null) a.setTono(d.tono());
@@ -80,11 +77,11 @@ public class ActividadServiceImpl implements ActividadService {
 
     @Transactional
     @Override
-    public void eliminar(String id) {
+    public void eliminar(Long id) {
         repository.delete(buscar(id));
     }
 
-    private Actividad buscar(String id) {
+    private Actividad buscar(Long id) {
         return repository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Actividad", id));
     }
 

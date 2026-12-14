@@ -1,5 +1,10 @@
 package edu.uio.troletrace.ruta.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Digits;
+import java.math.BigDecimal;
+
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
@@ -28,6 +33,22 @@ public record RutaDto(
         @NotNull LocalTime horaFin,
         @DecimalMin("5") @DecimalMax("60") Double velocidadKmh,
         Boolean activa,
+        @DecimalMin(value = "0.00", message = "La tarifa no puede ser negativa") @DecimalMax(value = "10.00", message = "La tarifa no puede pasar de USD 10")
+        @Digits(integer = 8, fraction = 2, message = "Usa máximo 2 decimales") BigDecimal tarifa,
         Long creadoEn,
         Long actualizadoEn) {
+
+    /** Validación cruzada: la ruta termina después de empezar. */
+    @JsonIgnore
+    @AssertTrue(message = "La hora de fin debe ser posterior a la de inicio")
+    public boolean isHorarioValido() {
+        return horaInicio == null || horaFin == null || horaFin.isAfter(horaInicio);
+    }
+
+    /** Validación cruzada: origen y destino son paradas distintas. */
+    @JsonIgnore
+    @AssertTrue(message = "El origen y el destino deben ser paradas distintas")
+    public boolean isTramoValido() {
+        return paradaOrigenId == null || !paradaOrigenId.equals(paradaDestinoId);
+    }
 }

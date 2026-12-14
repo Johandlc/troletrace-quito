@@ -50,6 +50,7 @@ public class RutaServiceImpl implements RutaService {
         if (e.getColor() == null) e.setColor("#00205B");
         if (e.getVelocidadKmh() == null) e.setVelocidadKmh(25.0);
         if (e.getActiva() == null) e.setActiva(Boolean.TRUE);
+        if (e.getTarifa() == null) e.setTarifa(new java.math.BigDecimal("0.35"));
         Ruta guardado = repository.save(e);
         actividad.registrar("Ruta creada: #" + guardado.getId(), "int");
         return mapper.toDto(guardado);

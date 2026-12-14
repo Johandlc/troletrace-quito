@@ -1,6 +1,7 @@
 package edu.uio.troletrace.simulacion.controller;
 
 import edu.uio.troletrace.shared.response.ApiResponse;
+import edu.uio.troletrace.shared.response.Respuestas;
 import edu.uio.troletrace.simulacion.dto.EjecutarSimulacionRequest;
 import edu.uio.troletrace.simulacion.dto.PuntoSerieDto;
 import edu.uio.troletrace.simulacion.dto.ResultadoSimulacionDto;
@@ -9,6 +10,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -28,10 +30,10 @@ public class SimulacionEjecucionController {
     }
 
     @PostMapping("/ejecutar")
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<ResultadoSimulacionDto> ejecutar(@Valid @RequestBody(required = false) EjecutarSimulacionRequest request) {
+    public ResponseEntity<ApiResponse<ResultadoSimulacionDto>> ejecutar(@Valid @RequestBody(required = false) EjecutarSimulacionRequest request) {
         EjecutarSimulacionRequest r = request == null ? new EjecutarSimulacionRequest(null, null, null, null, null, null) : request;
-        return ApiResponse.ok("Simulación completada", motor.ejecutar(r));
+        ResultadoSimulacionDto creado = motor.ejecutar(r);
+        return Respuestas.creadoEn("/api/v1/simulaciones", "Simulación completada", creado, creado.simulacion().id());
     }
 
     @GetMapping("/{id}/serie")

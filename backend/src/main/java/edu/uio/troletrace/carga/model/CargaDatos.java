@@ -46,6 +46,29 @@ public class CargaDatos extends EntidadAuditable {
     private Instant iniciadoEn;
     @Column(name = "terminado_en")
     private Instant terminadoEn;
+    /** Filas que ya existían (UNIQUE + ON CONFLICT DO NOTHING): no detienen la carga. */
+    @Column(name = "duplicados", nullable = false)
+    private Integer duplicados = 0;
+    /** Sistema externo que envió la carga por SOAP (FK → sistema_externo; credencial validada en el sobre). */
+    @Column(name = "sistema_externo_id")
+    private Long sistemaExternoId;
+    @Column(name = "archivo")
+    private String archivo;
+    @Column(name = "tamano_lote")
+    private Integer tamanoLote;
+    @Column(name = "lotes", nullable = false)
+    private Integer lotes = 0;
+
+    public Integer getDuplicados() { return duplicados; }
+    public void setDuplicados(Integer duplicados) { this.duplicados = duplicados; }
+    public Long getSistemaExternoId() { return sistemaExternoId; }
+    public void setSistemaExternoId(Long sistemaExternoId) { this.sistemaExternoId = sistemaExternoId; }
+    public String getArchivo() { return archivo; }
+    public void setArchivo(String archivo) { this.archivo = archivo; }
+    public Integer getTamanoLote() { return tamanoLote; }
+    public void setTamanoLote(Integer tamanoLote) { this.tamanoLote = tamanoLote; }
+    public Integer getLotes() { return lotes; }
+    public void setLotes(Integer lotes) { this.lotes = lotes; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

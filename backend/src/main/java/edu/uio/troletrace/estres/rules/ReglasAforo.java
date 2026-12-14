@@ -1,5 +1,7 @@
 package edu.uio.troletrace.estres.rules;
 
+import edu.uio.troletrace.afluencia.rules.ReglasAfluencia;
+import edu.uio.troletrace.parada.model.Parada;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalTime;
@@ -56,11 +58,13 @@ public final class ReglasAforo {
     /**
      * @param fecha       instante de la lectura
      * @param ahora       instante actual (parámetro para poder probarlo)
-     * @param capacidad   capacidad de la parada (personas)
+     * @param parada      parada (existente y activa) de la lectura
      */
-    public static Motivo validar(Instant fecha, Instant ahora, int capacidad, Integer personas, Integer ingresos, Integer salidas, String sentido) {
+    public static Motivo validar(Parada parada, Instant fecha, Instant ahora, Integer personas, Integer ingresos, Integer salidas, String sentido) {
         if (fecha == null) return new Motivo("FECHA_INVALIDA", "Falta la fecha y hora de la lectura");
         if (fecha.isAfter(ahora.plusSeconds(300))) return new Motivo("FECHA_FUTURA", "La lectura tiene una fecha en el futuro");
+        if (sentido == null) return new Motivo("SENTIDO_INVALIDO", "Falta el sentido (SN o NS)");
+        if (ingresos == null || salidas == null) return new Motivo("CONTEO_INVALIDO", "Faltan ingresos o salidas");
         if (fecha.isBefore(ahora.minusSeconds(DIAS_ATRAS_MAX * 86_400L)))
             return new Motivo("FECHA_ANTIGUA", "La lectura tiene más de " + DIAS_ATRAS_MAX / 7 + " semanas");
         ZonedDateTime z = fecha.atZone(QUITO);
@@ -68,11 +72,8 @@ public final class ReglasAforo {
         LocalTime h = z.toLocalTime();
         if (h.isBefore(apertura(t)) || !h.isBefore(cierre(t)))
             return new Motivo("FUERA_DE_HORARIO", "A las " + h.withNano(0) + " el Trolebús no opera (" + apertura(t) + "–" + cierre(t) + ")");
-        if (personas == null || personas < 0 || personas > Math.min(MAXIMO_CONTEO, capacidad * 2))
-            return new Motivo("PERSONAS_FUERA_DE_RANGO", "personasEspera = " + personas + " (entre 0 y " + Math.min(MAXIMO_CONTEO, capacidad * 2) + " para esta parada)");
-        if (ingresos == null || ingresos < 0 || ingresos > MAXIMO_CONTEO || salidas == null || salidas < 0 || salidas > MAXIMO_CONTEO)
-            return new Motivo("CONTEO_INVALIDO", "Ingresos y salidas deben estar entre 0 y " + MAXIMO_CONTEO);
-        if (!"SN".equals(sentido) && !"NS".equals(sentido)) return new Motivo("SENTIDO_INVALIDO", "sentido = '" + sentido + "' (debe ser SN o NS)");
-        return null;
+        // el resto (rango de personas según la parada, ingresos, salidas, sentido) es la regla común de cualquier lectura
+        ReglasAfluencia.Motivo comun = ReglasAfluencia.validar(parada, parada.getCodigo(), fecha, personas, ingresos, salidas, sentido, ahora);
+        return comun == null ? null : new Motivo(comun.codigo(), comun.mensaje());
     }
 }

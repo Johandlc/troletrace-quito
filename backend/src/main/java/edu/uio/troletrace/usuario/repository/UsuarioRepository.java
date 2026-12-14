@@ -22,6 +22,9 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
     boolean existsByUsernameIgnoreCase(String username);
 
+    /** ¿Ya existe un administrador? (el primero se crea con TROLETRACE_ADMIN_PASSWORD). */
+    boolean existsByRol(edu.uio.troletrace.usuario.model.Rol rol);
+
     boolean existsByCorreoIgnoreCaseAndIdNot(String correo, Long id);
 
     boolean existsByCorreoIgnoreCase(String correo);

@@ -30,9 +30,10 @@ public class WebConfig implements WebMvcConfigurer {
         cfg.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::trim).toList());
         cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cfg.setAllowedHeaders(List.of("*"));
-        cfg.setAllowCredentials(true);
+        cfg.setExposedHeaders(List.of("Location", "X-Total-Count"));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", cfg);
+        source.registerCorsConfiguration("/ws/**", cfg); // simulador del sistema externo (otra app, otro puerto)
         return source;
     }
 

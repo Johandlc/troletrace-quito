@@ -1,5 +1,7 @@
 package edu.uio.troletrace.integracion.soap.afluencia.service;
 
+import edu.uio.troletrace.afluencia.rules.ReglasAfluencia;
+
 import edu.uio.troletrace.eventos.DatosActualizadosEvent;
 import edu.uio.troletrace.clima.repository.LecturaClimaRepository;
 import org.springframework.context.ApplicationEventPublisher;
@@ -53,13 +55,10 @@ public class AfluenciaSoapServiceImpl implements AfluenciaSoapService {
     @Transactional
     public RegistrarAfluenciaResponse registrar(RegistrarAfluenciaRequest r) {
         Parada p = buscar(r.codigoParada());
-        if (!Boolean.TRUE.equals(p.getActiva())) {
-            throw new SoapFaultException("PARADA_INACTIVA", "La parada " + p.getNombre() + " está fuera de servicio", true);
-        }
         Instant ts = r.fechaHora() == null ? Instant.now() : r.fechaHora();
-        if (ts.isAfter(Instant.now().plusSeconds(300))) {
-            throw new SoapFaultException("FECHA_FUTURA", "fechaHora no puede estar en el futuro", true);
-        }
+        // mismas reglas que el alta REST y las cargas masivas
+        ReglasAfluencia.Motivo m = ReglasAfluencia.validar(p, r.codigoParada(), ts, r.personasEspera(), r.ingresos(), r.salidas(), r.sentido(), Instant.now());
+        if (m != null) throw new SoapFaultException(m.codigo(), m.mensaje(), true);
         Afluencia a = new Afluencia();
         a.setParadaId(p.getId());
         a.setRegistradoEn(ts);
@@ -69,7 +68,7 @@ public class AfluenciaSoapServiceImpl implements AfluenciaSoapService {
         a.setSentido(r.sentido() == null ? "SN" : r.sentido());
         a.setFuente(FuenteDato.SOAP.name());
         a.setLecturaClimaId(clima.findFirstByOrderByRegistradoEnDesc().map(l -> l.getId()).orElse(null));
-        a = afluencias.save(a);
+        a = afluencias.saveAndFlush(a);
 
         int pct = (int) Math.round(r.personasEspera() * 100.0 / p.getCapacidad());
         NivelOcupacion nivel = NivelOcupacion.de(pct);

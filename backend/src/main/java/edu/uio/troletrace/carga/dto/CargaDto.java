@@ -21,5 +21,10 @@ public record CargaDto(
         Long usuarioId,
         Long iniciadoEn,
         Long terminadoEn,
+        Integer duplicados,
+        String sistemaExterno,
+        String archivo,
+        Integer tamanoLote,
+        Integer lotes,
         Map<String, Long> erroresPorCodigo) {
 }

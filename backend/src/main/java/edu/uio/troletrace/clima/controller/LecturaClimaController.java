@@ -3,10 +3,12 @@ package edu.uio.troletrace.clima.controller;
 import edu.uio.troletrace.clima.dto.LecturaClimaDto;
 import edu.uio.troletrace.clima.service.LecturaClimaService;
 import edu.uio.troletrace.shared.response.ApiResponse;
+import edu.uio.troletrace.shared.response.Respuestas;
 import java.util.List;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -43,9 +45,9 @@ public class LecturaClimaController {
     }
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<LecturaClimaDto> crear(@Valid @RequestBody LecturaClimaDto dto) {
-        return ApiResponse.ok("Lectura de clima creada", service.crear(dto));
+    public ResponseEntity<ApiResponse<LecturaClimaDto>> crear(@Valid @RequestBody LecturaClimaDto dto) {
+        LecturaClimaDto creado = service.crear(dto);
+        return Respuestas.creado("Lectura de clima creada", creado, creado.id());
     }
 
     @PutMapping("/{id}")
@@ -59,8 +61,8 @@ public class LecturaClimaController {
     }
 
     @DeleteMapping("/{id}")
-    public ApiResponse<Void> eliminar(@PathVariable Long id) {
+    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
         service.eliminar(id);
-        return ApiResponse.ok("Eliminado", null);
+        return Respuestas.sinContenido();
     }
 }

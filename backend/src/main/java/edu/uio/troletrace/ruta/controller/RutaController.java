@@ -3,10 +3,12 @@ package edu.uio.troletrace.ruta.controller;
 import edu.uio.troletrace.ruta.dto.RutaDto;
 import edu.uio.troletrace.ruta.service.RutaService;
 import edu.uio.troletrace.shared.response.ApiResponse;
+import edu.uio.troletrace.shared.response.Respuestas;
 import java.util.List;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -43,9 +45,9 @@ public class RutaController {
     }
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<RutaDto> crear(@Valid @RequestBody RutaDto dto) {
-        return ApiResponse.ok("Ruta creada", service.crear(dto));
+    public ResponseEntity<ApiResponse<RutaDto>> crear(@Valid @RequestBody RutaDto dto) {
+        RutaDto creado = service.crear(dto);
+        return Respuestas.creado("Ruta creada", creado, creado.id());
     }
 
     @PutMapping("/{id}")
@@ -59,8 +61,8 @@ public class RutaController {
     }
 
     @DeleteMapping("/{id}")
-    public ApiResponse<Void> eliminar(@PathVariable Long id) {
+    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
         service.eliminar(id);
-        return ApiResponse.ok("Eliminado", null);
+        return Respuestas.sinContenido();
     }
 }

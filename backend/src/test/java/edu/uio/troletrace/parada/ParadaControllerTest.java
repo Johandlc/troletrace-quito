@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -49,6 +50,7 @@ class ParadaControllerTest {
         mvc.perform(post("/api/v1/paradas").with(user("admin").roles("ADMIN")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(json))
                 .andExpect(status().isCreated())
+                .andExpect(header().string("Location", org.hamcrest.Matchers.matchesPattern(".*/api/v1/paradas/\\d+")))
                 .andExpect(jsonPath("$.data.activa").value(true));
         // Código repetido → 409
         mvc.perform(post("/api/v1/paradas").with(user("admin").roles("ADMIN")).with(csrf())
@@ -58,7 +60,8 @@ class ParadaControllerTest {
         mvc.perform(post("/api/v1/paradas").with(user("admin").roles("ADMIN")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"codigo\":\"\",\"tipo\":\"AEROPUERTO\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.data.tipo").exists());
+                .andExpect(jsonPath("$.error").value("VALIDACION"))
+                .andExpect(jsonPath("$.campos.tipo").exists());
         // USUARIO no puede escribir → 403
         mvc.perform(patch("/api/v1/paradas/1").with(user("pasajera").roles("USUARIO")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"capacidad\":1000}"))
@@ -69,6 +72,7 @@ class ParadaControllerTest {
                 .andExpect(jsonPath("$.data.capacidad").value(1000))
                 .andExpect(jsonPath("$.data.nombre").value("El Labrador"));
         mvc.perform(delete("/api/v1/paradas/999999").with(user("admin").roles("ADMIN")).with(csrf()))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("NO_EXISTE"));
     }
 }

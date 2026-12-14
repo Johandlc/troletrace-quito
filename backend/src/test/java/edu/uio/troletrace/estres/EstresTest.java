@@ -3,7 +3,7 @@ package edu.uio.troletrace.estres;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -141,18 +141,18 @@ class EstresTest {
     }
 
     @Test
-    void porHttpUnaLecturaValidaDa201YUnaInvalidaDa422ConElCodigo() throws Exception {
+    void porHttpUnaLecturaValidaDa201YUnaInvalidaDa409ConElCodigo() throws Exception {
         PruebaEstresDto p = estres.iniciar(2000, 2, null);
         creadas.add(p.id());
         RegistroEstresRequest b = validas(1).get(0);
         String json = "{\"fila\":1,\"paradaId\":%d,\"registradoEn\":%d,\"personasEspera\":40,\"ingresos\":12,\"salidas\":8,\"sentido\":\"SN\"}";
-        mvc.perform(post("/api/v1/pruebas-estres/" + p.id() + "/registros").with(httpBasic("admin", "Admin123!")).with(csrf())
+        mvc.perform(post("/api/v1/pruebas-estres/" + p.id() + "/registros").with(user("admin").roles("ADMIN")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(json.formatted(b.paradaId(), b.registradoEn())))
                 .andExpect(status().isCreated());
-        mvc.perform(post("/api/v1/pruebas-estres/" + p.id() + "/registros").with(httpBasic("admin", "Admin123!")).with(csrf())
+        mvc.perform(post("/api/v1/pruebas-estres/" + p.id() + "/registros").with(user("admin").roles("ADMIN")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(json.formatted(b.paradaId(), b.registradoEn())))
-                .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.data.codigo").value("DUPLICADO"));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detalle.codigo").value("DUPLICADO"));
     }
 
     private static RegistroEstresRequest conFila(RegistroEstresRequest r, int fila) {

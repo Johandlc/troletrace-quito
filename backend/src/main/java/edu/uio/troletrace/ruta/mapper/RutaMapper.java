@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 public class RutaMapper {
 
     public RutaDto toDto(Ruta e) {
-        return new RutaDto(e.getId(), e.getCodigo(), e.getNombre(), e.getDescripcion(), e.getParadaOrigenId(), e.getParadaDestinoId(), e.getColor(), e.getFrecuenciaMin(), e.getHoraInicio(), e.getHoraFin(), e.getVelocidadKmh(), e.getActiva(),
+        return new RutaDto(e.getId(), e.getCodigo(), e.getNombre(), e.getDescripcion(), e.getParadaOrigenId(), e.getParadaDestinoId(), e.getColor(), e.getFrecuenciaMin(), e.getHoraInicio(), e.getHoraFin(), e.getVelocidadKmh(), e.getActiva(), e.getTarifa(),
                 Tiempo.aMillis(e.getCreadoEn()), Tiempo.aMillis(e.getActualizadoEn()));
     }
 
@@ -30,5 +30,6 @@ public class RutaMapper {
         if (d.horaFin() != null) e.setHoraFin(d.horaFin());
         if (d.velocidadKmh() != null) e.setVelocidadKmh(d.velocidadKmh());
         if (d.activa() != null) e.setActiva(d.activa());
+        if (d.tarifa() != null) e.setTarifa(d.tarifa());
     }
 }

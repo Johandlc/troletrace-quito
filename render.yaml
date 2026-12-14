@@ -18,6 +18,10 @@ services:
         value: prod
       - key: TROLETRACE_ADMIN_PASSWORD
         generateValue: true
+      - key: TROLETRACE_JWT_SECRET
+        generateValue: true
+      - key: TROLETRACE_SOAP_CLAVE
+        generateValue: true
       - key: DB_HOST
         fromDatabase: { name: troletrace-db, property: host }
       - key: DB_PORT

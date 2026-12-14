@@ -47,8 +47,8 @@ public class UsuariosIniciales implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (repository.count() > 0) {
-            // Bases creadas antes de los roles ADMIN/USUARIO: agrega la cuenta demo de usuario si falta.
+        if (repository.existsByRol(Rol.ADMIN)) {
+            // Ya hay administrador: sólo agrega la cuenta demo de usuario si falta.
             if (props.cuentasDemo() && repository.findByUsernameIgnoreCase(USUARIO).isEmpty()) {
                 repository.save(new Usuario(USUARIO, encoder.encode(CLAVE_USUARIO), "Pasajera Quiteña (demo)", null, Rol.USUARIO));
                 log.info("Cuenta demo '{}' (USUARIO) agregada", USUARIO);
@@ -63,7 +63,7 @@ public class UsuariosIniciales implements ApplicationRunner {
             log.warn("Administrador inicial '{}' creado con clave generada: {}  (cámbiala al ingresar)", props.admin().usuario(), clave);
         }
         repository.save(new Usuario(props.admin().usuario(), encoder.encode(clave), "Administración TroleTrace", null, Rol.ADMIN));
-        if (props.cuentasDemo()) {
+        if (props.cuentasDemo() && repository.findByUsernameIgnoreCase(USUARIO).isEmpty()) {
             repository.save(new Usuario(USUARIO, encoder.encode(CLAVE_USUARIO), "Pasajera Quiteña (demo)", null, Rol.USUARIO));
             log.info("Cuentas de demostración creadas: {} (ADMIN), {} (USUARIO)", props.admin().usuario(), USUARIO);
         }

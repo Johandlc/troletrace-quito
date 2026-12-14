@@ -3,10 +3,12 @@ package edu.uio.troletrace.simulacion.controller;
 import edu.uio.troletrace.simulacion.dto.SimulacionDto;
 import edu.uio.troletrace.simulacion.service.SimulacionService;
 import edu.uio.troletrace.shared.response.ApiResponse;
+import edu.uio.troletrace.shared.response.Respuestas;
 import java.util.List;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -43,9 +45,9 @@ public class SimulacionController {
     }
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<SimulacionDto> crear(@Valid @RequestBody SimulacionDto dto) {
-        return ApiResponse.ok("Simulación creada", service.crear(dto));
+    public ResponseEntity<ApiResponse<SimulacionDto>> crear(@Valid @RequestBody SimulacionDto dto) {
+        SimulacionDto creado = service.crear(dto);
+        return Respuestas.creado("Simulación creada", creado, creado.id());
     }
 
     @PutMapping("/{id}")
@@ -59,8 +61,8 @@ public class SimulacionController {
     }
 
     @DeleteMapping("/{id}")
-    public ApiResponse<Void> eliminar(@PathVariable Long id) {
+    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
         service.eliminar(id);
-        return ApiResponse.ok("Eliminado", null);
+        return Respuestas.sinContenido();
     }
 }

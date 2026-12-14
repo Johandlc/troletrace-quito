@@ -33,7 +33,8 @@ class CuentaUsuarioTest {
                 {"username":"maria.q","nombre":"María Quishpe","correo":"maria@example.com","password":"Trole2026"}""";
         mvc.perform(post("/api/v1/auth/registro").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(cuerpo))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.rol").value("USUARIO"));
+                .andExpect(jsonPath("$.data.sesion.rol").value("USUARIO"))
+                .andExpect(jsonPath("$.data.token").isNotEmpty());
         // el mismo nombre de usuario no se puede repetir
         mvc.perform(post("/api/v1/auth/registro").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(cuerpo))
                 .andExpect(status().isConflict());
@@ -56,7 +57,7 @@ class CuentaUsuarioTest {
         // el listado completo (de todos los usuarios) es del administrador
         mvc.perform(get("/api/v1/favoritas").with(pasajera)).andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/favoritas").with(user("admin").roles("ADMIN"))).andExpect(status().isOk());
-        mvc.perform(delete("/api/v1/favoritas/mias/3").with(pasajera).with(csrf())).andExpect(status().isOk());
+        mvc.perform(delete("/api/v1/favoritas/mias/3").with(pasajera).with(csrf())).andExpect(status().isNoContent());
         mvc.perform(get("/api/v1/favoritas/mias").with(pasajera)).andExpect(jsonPath("$.data.length()").value(0));
     }
 
@@ -65,7 +66,7 @@ class CuentaUsuarioTest {
         var pasajera = user("usuario").roles("USUARIO");
         mvc.perform(post("/api/v1/avisos/mios").with(pasajera).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"paradaId\":3,\"umbralPct\":40,\"horaDesde\":\"09:00\",\"horaHasta\":\"07:00\"}"))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isConflict());
         mvc.perform(post("/api/v1/avisos/mios").with(pasajera).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"paradaId\":3,\"umbralPct\":40,\"horaDesde\":\"06:30\",\"horaHasta\":\"08:30\"}"))
                 .andExpect(status().isCreated())

@@ -3,10 +3,12 @@ package edu.uio.troletrace.parada.controller;
 import edu.uio.troletrace.parada.dto.ParadaDto;
 import edu.uio.troletrace.parada.service.ParadaService;
 import edu.uio.troletrace.shared.response.ApiResponse;
+import edu.uio.troletrace.shared.response.Respuestas;
 import java.util.List;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -43,9 +45,9 @@ public class ParadaController {
     }
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<ParadaDto> crear(@Valid @RequestBody ParadaDto dto) {
-        return ApiResponse.ok("Parada creada", service.crear(dto));
+    public ResponseEntity<ApiResponse<ParadaDto>> crear(@Valid @RequestBody ParadaDto dto) {
+        ParadaDto creado = service.crear(dto);
+        return Respuestas.creado("Parada creada", creado, creado.id());
     }
 
     @PutMapping("/{id}")
@@ -59,8 +61,8 @@ public class ParadaController {
     }
 
     @DeleteMapping("/{id}")
-    public ApiResponse<Void> eliminar(@PathVariable Long id) {
+    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
         service.eliminar(id);
-        return ApiResponse.ok("Eliminado", null);
+        return Respuestas.sinContenido();
     }
 }

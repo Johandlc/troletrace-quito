@@ -1,5 +1,8 @@
 package edu.uio.troletrace.afluencia.service;
 
+import edu.uio.troletrace.afluencia.dto.LoteAfluencia;
+import java.util.List;
+
 import edu.uio.troletrace.afluencia.dto.AfluenciaDto;
 import edu.uio.troletrace.shared.response.Pagina;
 
@@ -27,4 +30,11 @@ public interface AfluenciaService {
     AfluenciaDto actualizar(Long id, AfluenciaDto dto);
 
     void eliminar(Long id);
+
+    /**
+     * Carga masiva: valida cada fila con las MISMAS reglas que crear() (ReglasAfluencia) y guarda las válidas con
+     * JDBC batch dentro de UNA transacción por lote. Las repetidas no detienen la carga (UNIQUE + ON CONFLICT DO NOTHING).
+     * Lo usa el endpoint SOAP del sistema externo.
+     */
+    LoteAfluencia.Resultado guardarLote(long cargaId, List<LoteAfluencia.Fila> filas, String fuente);
 }

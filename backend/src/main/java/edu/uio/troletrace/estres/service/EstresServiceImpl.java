@@ -102,7 +102,7 @@ public class EstresServiceImpl implements EstresService {
             ReglasAforo.Motivo m;
             if (p == null) m = new ReglasAforo.Motivo("PARADA_DESCONOCIDA", "No existe la parada con id " + r.paradaId());
             else if (!Boolean.TRUE.equals(p.getActiva())) m = new ReglasAforo.Motivo("PARADA_INACTIVA", "La parada " + p.getNombre() + " está fuera de servicio");
-            else m = ReglasAforo.validar(fecha, Instant.now(), p.getCapacidad(), r.personasEspera(), r.ingresos(), r.salidas(), r.sentido());
+            else m = ReglasAforo.validar(p, fecha, Instant.now(), r.personasEspera(), r.ingresos(), r.salidas(), r.sentido());
             // un contador entrega una lectura por parada cada 5 minutos
             if (m == null && !a.vistos().add(p.getId() + "|" + fecha.getEpochSecond() / 300))
                 m = new ReglasAforo.Motivo("DUPLICADO", "Ya llegó una lectura de " + p.getNombre() + " para ese intervalo de 5 minutos");
@@ -112,10 +112,18 @@ public class EstresServiceImpl implements EstresService {
                         pruebaId, r.fila(), p == null ? null : p.getCodigo(), p == null ? null : p.getId(), m.codigo(), m.mensaje());
                 return new Resultado(null, m.codigo(), m.mensaje());
             }
-            Long id = jdbc.queryForObject("""
+            Long id = jdbc.query("""
                     INSERT INTO afluencia (parada_id, registrado_en, personas_espera, ingresos, salidas, sentido, fuente, carga_id, creado_en, actualizado_en)
-                    VALUES (?, ?, ?, ?, ?, ?, 'MODELO', ?, now(), now()) RETURNING id""", Long.class,
-                    p.getId(), Timestamp.from(fecha), r.personasEspera(), r.ingresos(), r.salidas(), r.sentido(), pruebaId);
+                    VALUES (?, ?, ?, ?, ?, ?, 'MODELO', ?, now(), now())
+                    ON CONFLICT ON CONSTRAINT uq_afluencia_lectura DO NOTHING RETURNING id""",
+                    (rs, i) -> rs.getLong(1), p.getId(), Timestamp.from(fecha), r.personasEspera(), r.ingresos(), r.salidas(), r.sentido(), pruebaId)
+                    .stream().findFirst().orElse(null);
+            if (id == null) { // ya existía esa lectura (UNIQUE): se informa como duplicado, sin error 500
+                ReglasAforo.Motivo dup = new ReglasAforo.Motivo("DUPLICADO", "Ya existe una lectura de " + p.getNombre() + " en esa fecha y hora");
+                jdbc.update("INSERT INTO carga_error (carga_id, fila, codigo_parada, parada_id, codigo, mensaje) VALUES (?, ?, ?, ?, ?, ?)",
+                        pruebaId, r.fila(), p.getCodigo(), p.getId(), dup.codigo(), dup.mensaje());
+                return new Resultado(null, dup.codigo(), dup.mensaje());
+            }
             return new Resultado(id, null, null);
         } finally {
             a.nanos().addAndGet(System.nanoTime() - t0);

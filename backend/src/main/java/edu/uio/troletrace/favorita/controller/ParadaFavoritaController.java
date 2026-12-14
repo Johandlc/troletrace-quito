@@ -3,12 +3,14 @@ package edu.uio.troletrace.favorita.controller;
 import edu.uio.troletrace.favorita.dto.ParadaFavoritaDto;
 import edu.uio.troletrace.favorita.service.ParadaFavoritaService;
 import edu.uio.troletrace.shared.response.ApiResponse;
+import edu.uio.troletrace.shared.response.Respuestas;
 import edu.uio.troletrace.usuario.service.SesionActual;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -38,16 +40,16 @@ public class ParadaFavoritaController {
 
     @Operation(summary = "Agrega una parada a mis favoritas")
     @PostMapping("/mias")
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<ParadaFavoritaDto> agregar(@Valid @RequestBody ParadaFavoritaDto dto, Authentication auth) {
-        return ApiResponse.ok("Parada guardada", service.agregar(sesion.usuarioId(auth), dto));
+    public ResponseEntity<ApiResponse<ParadaFavoritaDto>> agregar(@Valid @RequestBody ParadaFavoritaDto dto, Authentication auth) {
+        ParadaFavoritaDto creado = service.agregar(sesion.usuarioId(auth), dto);
+        return Respuestas.creado("Parada guardada", creado, creado.id());
     }
 
     @Operation(summary = "Quita una parada de mis favoritas")
     @DeleteMapping("/mias/{paradaId}")
-    public ApiResponse<Void> quitar(@PathVariable Long paradaId, Authentication auth) {
+    public ResponseEntity<Void> quitar(@PathVariable Long paradaId, Authentication auth) {
         service.quitarParada(sesion.usuarioId(auth), paradaId);
-        return ApiResponse.ok("Parada quitada", null);
+        return Respuestas.sinContenido();
     }
 
     @GetMapping
@@ -61,9 +63,9 @@ public class ParadaFavoritaController {
     }
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<ParadaFavoritaDto> crear(@Valid @RequestBody ParadaFavoritaDto dto) {
-        return ApiResponse.ok("Favorita creada", service.crear(dto));
+    public ResponseEntity<ApiResponse<ParadaFavoritaDto>> crear(@Valid @RequestBody ParadaFavoritaDto dto) {
+        ParadaFavoritaDto creado = service.crear(dto);
+        return Respuestas.creado("Favorita creada", creado, creado.id());
     }
 
     @PutMapping("/{id}")
@@ -77,8 +79,8 @@ public class ParadaFavoritaController {
     }
 
     @DeleteMapping("/{id}")
-    public ApiResponse<Void> eliminar(@PathVariable Long id) {
+    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
         service.eliminar(id);
-        return ApiResponse.ok("Eliminado", null);
+        return Respuestas.sinContenido();
     }
 }

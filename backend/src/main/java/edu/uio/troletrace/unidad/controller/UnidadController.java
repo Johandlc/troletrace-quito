@@ -3,10 +3,12 @@ package edu.uio.troletrace.unidad.controller;
 import edu.uio.troletrace.unidad.dto.UnidadDto;
 import edu.uio.troletrace.unidad.service.UnidadService;
 import edu.uio.troletrace.shared.response.ApiResponse;
+import edu.uio.troletrace.shared.response.Respuestas;
 import java.util.List;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -43,9 +45,9 @@ public class UnidadController {
     }
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<UnidadDto> crear(@Valid @RequestBody UnidadDto dto) {
-        return ApiResponse.ok("Unidad creada", service.crear(dto));
+    public ResponseEntity<ApiResponse<UnidadDto>> crear(@Valid @RequestBody UnidadDto dto) {
+        UnidadDto creado = service.crear(dto);
+        return Respuestas.creado("Unidad creada", creado, creado.id());
     }
 
     @PutMapping("/{id}")
@@ -59,8 +61,8 @@ public class UnidadController {
     }
 
     @DeleteMapping("/{id}")
-    public ApiResponse<Void> eliminar(@PathVariable Long id) {
+    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
         service.eliminar(id);
-        return ApiResponse.ok("Eliminado", null);
+        return Respuestas.sinContenido();
     }
 }

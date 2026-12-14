@@ -1,6 +1,7 @@
 package edu.uio.troletrace.ruta.model;
 
 import edu.uio.troletrace.shared.model.EntidadAuditable;
+import java.math.BigDecimal;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -54,6 +55,13 @@ public class Ruta extends EntidadAuditable {
 
     @Column(name = "activa")
     private Boolean activa;
+
+    /** Pasaje en USD: NUMERIC(10,2) en la base, BigDecimal en Java (nunca double para dinero). */
+    @Column(name = "tarifa", precision = 10, scale = 2)
+    private BigDecimal tarifa;
+
+    public BigDecimal getTarifa() { return tarifa; }
+    public void setTarifa(BigDecimal tarifa) { this.tarifa = tarifa; }
 
     public Long getId() {
         return id;

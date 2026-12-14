@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Contrato SOAP 1.1 (document/literal) para INTRODUCIR datos de afluencia en TroleTrace.
-  Lo usan los contadores/torniquetes de las paradas o cualquier sistema de terceros.
-    RegistrarAfluencia : guarda una lectura (personas esperando) en PostgreSQL y devuelve ocupación y nivel
-    ConsultarParada    : devuelve el estado actual de una parada y los minutos hasta El Labrador
-    RegistrarAfluenciaLote : hasta 1 000 lecturas en un sobre. Cada <registro> se valida por separado contra el
-                         elemento global "registro": uno malo se rechaza con su motivo y los demás se guardan.
-  Errores: soap:Fault con detalle ErrorTrolebus (codigo, mensaje).
+  Contrato SOAP 1.1 (document/literal) con el SISTEMA EXTERNO de contadores de pasajeros.
+  El sistema externo (otra aplicación) envía cargas masivas de lecturas de afluencia y consulta su resultado.
+
+  types    : los mensajes en XML Schema (qué campos, de qué tipo y en qué orden).
+  message  : cada mensaje de entrada, salida, cabecera o error, apuntando a un elemento de types.
+  portType : las operaciones (la "interfaz"): EnviarLote, ConsultarCarga, RegistrarAfluencia, ConsultarParada.
+  binding  : cómo viajan por SOAP 1.1: document/literal y la cabecera Credencial en cada operación.
+  service  : la dirección donde se publica (se reemplaza por la URL real al pedir ?wsdl).
+
+  Credencial: cada sobre lleva <soap:Header><t:Credencial><t:sistema/><t:clave/></t:Credencial></soap:Header>.
+  Si falta o no es válida → soap:Fault CREDENCIAL_FALTANTE / CREDENCIAL_INVALIDA.
+
+  EnviarLote: un lote de 1 a 5 000 registros (cada uno con su número de línea del CSV). El primer lote abre la carga
+  (sin idCarga, con totalFilas); los siguientes traen el idCarga que devolvió el primero; el último lleva ultimo=true.
+  Cada registro se valida por separado: uno mal formado o que no cumple las reglas se rechaza con su línea y motivo;
+  uno que ya existía cuenta como duplicado; los demás se insertan. Un lote mal formado → soap:Fault LOTE_INVALIDO.
 -->
 <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
                   xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
@@ -29,64 +38,129 @@
           <xs:maxLength value="12"/>
         </xs:restriction>
       </xs:simpleType>
+      <xs:simpleType name="Personas">
+        <xs:restriction base="xs:int"><xs:minInclusive value="0"/><xs:maxInclusive value="5000"/></xs:restriction>
+      </xs:simpleType>
+
+      <!-- Cabecera: quién envía -->
+      <xs:element name="Credencial">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="sistema">
+              <xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="3"/><xs:maxLength value="40"/></xs:restriction></xs:simpleType>
+            </xs:element>
+            <xs:element name="clave">
+              <xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="8"/><xs:maxLength value="100"/></xs:restriction></xs:simpleType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+
+      <!-- Un registro del lote = una fila del CSV. Es global para validar cada fila por separado. -->
+      <xs:element name="registro">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="codigoParada" type="tns:CodigoParada"/>
+            <xs:element name="fechaHora" type="xs:dateTime"/>
+            <xs:element name="personasEspera" type="tns:Personas"/>
+            <xs:element name="ingresos" type="xs:nonNegativeInteger" minOccurs="0"/>
+            <xs:element name="salidas" type="xs:nonNegativeInteger" minOccurs="0"/>
+            <xs:element name="sentido" type="tns:Sentido" minOccurs="0"/>
+          </xs:sequence>
+          <xs:attribute name="linea" type="xs:int" use="required"/>
+        </xs:complexType>
+      </xs:element>
+
+      <xs:element name="EnviarLoteRequest">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="idCarga" type="xs:long" minOccurs="0"/>
+            <xs:element name="archivo" minOccurs="0">
+              <xs:simpleType><xs:restriction base="xs:string"><xs:maxLength value="120"/></xs:restriction></xs:simpleType>
+            </xs:element>
+            <xs:element name="totalFilas" minOccurs="0">
+              <xs:simpleType><xs:restriction base="xs:int"><xs:minInclusive value="1"/><xs:maxInclusive value="1000000"/></xs:restriction></xs:simpleType>
+            </xs:element>
+            <xs:element name="numeroLote">
+              <xs:simpleType><xs:restriction base="xs:int"><xs:minInclusive value="1"/></xs:restriction></xs:simpleType>
+            </xs:element>
+            <xs:element name="ultimo" type="xs:boolean"/>
+            <!-- La forma del lote (1 a 5 000 registros); el contenido de cada registro se valida aparte. -->
+            <xs:element name="registros">
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:any namespace="##targetNamespace" processContents="skip" minOccurs="1" maxOccurs="5000"/>
+                </xs:sequence>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+
+      <xs:complexType name="FilaConProblema">
+        <xs:sequence>
+          <xs:element name="linea" type="xs:int"/>
+          <xs:element name="codigo" type="xs:string"/>
+          <xs:element name="mensaje" type="xs:string"/>
+        </xs:sequence>
+      </xs:complexType>
+
+      <xs:element name="EnviarLoteResponse">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="idCarga" type="xs:long"/>
+            <xs:element name="numeroLote" type="xs:int"/>
+            <xs:element name="recibidos" type="xs:int"/>
+            <xs:element name="insertados" type="xs:int"/>
+            <xs:element name="duplicados" type="xs:int"/>
+            <xs:element name="rechazados" type="xs:int"/>
+            <xs:element name="estadoCarga" type="xs:string"/>
+            <xs:element name="rechazo" type="tns:FilaConProblema" minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="duplicado" type="tns:FilaConProblema" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+
+      <xs:element name="ConsultarCargaRequest">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="idCarga" type="xs:long"/>
+            <xs:element name="maxErrores" minOccurs="0">
+              <xs:simpleType><xs:restriction base="xs:int"><xs:minInclusive value="0"/><xs:maxInclusive value="500"/></xs:restriction></xs:simpleType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+
+      <xs:element name="ConsultarCargaResponse">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="idCarga" type="xs:long"/>
+            <xs:element name="estado" type="xs:string"/>
+            <xs:element name="sistema" type="xs:string"/>
+            <xs:element name="archivo" type="xs:string"/>
+            <xs:element name="totalFilas" type="xs:int"/>
+            <xs:element name="procesados" type="xs:int"/>
+            <xs:element name="insertados" type="xs:int"/>
+            <xs:element name="duplicados" type="xs:int"/>
+            <xs:element name="rechazados" type="xs:int"/>
+            <xs:element name="lotes" type="xs:int"/>
+            <xs:element name="duracionMs" type="xs:long" minOccurs="0"/>
+            <xs:element name="mensaje" type="xs:string" minOccurs="0"/>
+            <xs:element name="error" type="tns:FilaConProblema" minOccurs="0" maxOccurs="500"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
 
       <xs:element name="RegistrarAfluenciaRequest">
         <xs:complexType>
           <xs:sequence>
             <xs:element name="codigoParada" type="tns:CodigoParada"/>
             <xs:element name="fechaHora" type="xs:dateTime" minOccurs="0"/>
-            <xs:element name="personasEspera">
-              <xs:simpleType><xs:restriction base="xs:int"><xs:minInclusive value="0"/><xs:maxInclusive value="5000"/></xs:restriction></xs:simpleType>
-            </xs:element>
+            <xs:element name="personasEspera" type="tns:Personas"/>
             <xs:element name="ingresos" type="xs:nonNegativeInteger" minOccurs="0"/>
             <xs:element name="salidas" type="xs:nonNegativeInteger" minOccurs="0"/>
             <xs:element name="sentido" type="tns:Sentido" minOccurs="0"/>
-          </xs:sequence>
-        </xs:complexType>
-      </xs:element>
-
-      <!-- Un registro de un lote. Es un elemento global para poder validar cada fila por separado. -->
-      <xs:element name="registro">
-        <xs:complexType>
-          <xs:sequence>
-            <xs:element name="codigoParada" type="tns:CodigoParada"/>
-            <xs:element name="fechaHora" type="xs:dateTime"/>
-            <xs:element name="personasEspera">
-              <xs:simpleType><xs:restriction base="xs:int"><xs:minInclusive value="0"/><xs:maxInclusive value="5000"/></xs:restriction></xs:simpleType>
-            </xs:element>
-            <xs:element name="ingresos" type="xs:nonNegativeInteger" minOccurs="0"/>
-            <xs:element name="salidas" type="xs:nonNegativeInteger" minOccurs="0"/>
-            <xs:element name="sentido" type="tns:Sentido" minOccurs="0"/>
-          </xs:sequence>
-        </xs:complexType>
-      </xs:element>
-
-      <!-- El sobre sólo exige la forma (1 a 1 000 registros); el contenido de cada registro se valida aparte. -->
-      <xs:element name="RegistrarAfluenciaLoteRequest">
-        <xs:complexType>
-          <xs:sequence>
-            <xs:any namespace="##targetNamespace" processContents="skip" minOccurs="1" maxOccurs="1000"/>
-          </xs:sequence>
-          <xs:attribute name="referencia" type="xs:string"/>
-        </xs:complexType>
-      </xs:element>
-
-      <xs:element name="RegistrarAfluenciaLoteResponse">
-        <xs:complexType>
-          <xs:sequence>
-            <xs:element name="idCarga" type="xs:long"/>
-            <xs:element name="recibidos" type="xs:int"/>
-            <xs:element name="guardados" type="xs:int"/>
-            <xs:element name="rechazados" type="xs:int"/>
-            <xs:element name="rechazo" minOccurs="0" maxOccurs="100">
-              <xs:complexType>
-                <xs:sequence>
-                  <xs:element name="fila" type="xs:int"/>
-                  <xs:element name="codigo" type="xs:string"/>
-                  <xs:element name="mensaje" type="xs:string"/>
-                </xs:sequence>
-              </xs:complexType>
-            </xs:element>
           </xs:sequence>
         </xs:complexType>
       </xs:element>
@@ -137,23 +211,31 @@
     </xs:schema>
   </wsdl:types>
 
+  <wsdl:message name="CredencialMensaje"><wsdl:part name="credencial" element="tns:Credencial"/></wsdl:message>
+  <wsdl:message name="EnviarLoteEntrada"><wsdl:part name="parameters" element="tns:EnviarLoteRequest"/></wsdl:message>
+  <wsdl:message name="EnviarLoteSalida"><wsdl:part name="parameters" element="tns:EnviarLoteResponse"/></wsdl:message>
+  <wsdl:message name="ConsultarCargaEntrada"><wsdl:part name="parameters" element="tns:ConsultarCargaRequest"/></wsdl:message>
+  <wsdl:message name="ConsultarCargaSalida"><wsdl:part name="parameters" element="tns:ConsultarCargaResponse"/></wsdl:message>
   <wsdl:message name="RegistrarAfluenciaEntrada"><wsdl:part name="parameters" element="tns:RegistrarAfluenciaRequest"/></wsdl:message>
   <wsdl:message name="RegistrarAfluenciaSalida"><wsdl:part name="parameters" element="tns:RegistrarAfluenciaResponse"/></wsdl:message>
   <wsdl:message name="ConsultarParadaEntrada"><wsdl:part name="parameters" element="tns:ConsultarParadaRequest"/></wsdl:message>
   <wsdl:message name="ConsultarParadaSalida"><wsdl:part name="parameters" element="tns:ConsultarParadaResponse"/></wsdl:message>
-  <wsdl:message name="RegistrarAfluenciaLoteEntrada"><wsdl:part name="parameters" element="tns:RegistrarAfluenciaLoteRequest"/></wsdl:message>
-  <wsdl:message name="RegistrarAfluenciaLoteSalida"><wsdl:part name="parameters" element="tns:RegistrarAfluenciaLoteResponse"/></wsdl:message>
   <wsdl:message name="ErrorTrolebusMensaje"><wsdl:part name="detalle" element="tns:ErrorTrolebus"/></wsdl:message>
 
   <wsdl:portType name="AfluenciaPortType">
+    <wsdl:operation name="EnviarLote">
+      <wsdl:input message="tns:EnviarLoteEntrada"/>
+      <wsdl:output message="tns:EnviarLoteSalida"/>
+      <wsdl:fault name="ErrorTrolebus" message="tns:ErrorTrolebusMensaje"/>
+    </wsdl:operation>
+    <wsdl:operation name="ConsultarCarga">
+      <wsdl:input message="tns:ConsultarCargaEntrada"/>
+      <wsdl:output message="tns:ConsultarCargaSalida"/>
+      <wsdl:fault name="ErrorTrolebus" message="tns:ErrorTrolebusMensaje"/>
+    </wsdl:operation>
     <wsdl:operation name="RegistrarAfluencia">
       <wsdl:input message="tns:RegistrarAfluenciaEntrada"/>
       <wsdl:output message="tns:RegistrarAfluenciaSalida"/>
-      <wsdl:fault name="ErrorTrolebus" message="tns:ErrorTrolebusMensaje"/>
-    </wsdl:operation>
-    <wsdl:operation name="RegistrarAfluenciaLote">
-      <wsdl:input message="tns:RegistrarAfluenciaLoteEntrada"/>
-      <wsdl:output message="tns:RegistrarAfluenciaLoteSalida"/>
       <wsdl:fault name="ErrorTrolebus" message="tns:ErrorTrolebusMensaje"/>
     </wsdl:operation>
     <wsdl:operation name="ConsultarParada">
@@ -165,21 +247,27 @@
 
   <wsdl:binding name="AfluenciaSoapBinding" type="tns:AfluenciaPortType">
     <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
-    <wsdl:operation name="RegistrarAfluencia">
-      <soap:operation soapAction="urn:troletrace:afluencia:v1/RegistrarAfluencia"/>
-      <wsdl:input><soap:body use="literal"/></wsdl:input>
+    <wsdl:operation name="EnviarLote">
+      <soap:operation soapAction="urn:troletrace:afluencia:v1/EnviarLote"/>
+      <wsdl:input><soap:header message="tns:CredencialMensaje" part="credencial" use="literal"/><soap:body use="literal"/></wsdl:input>
       <wsdl:output><soap:body use="literal"/></wsdl:output>
       <wsdl:fault name="ErrorTrolebus"><soap:fault name="ErrorTrolebus" use="literal"/></wsdl:fault>
     </wsdl:operation>
-    <wsdl:operation name="RegistrarAfluenciaLote">
-      <soap:operation soapAction="urn:troletrace:afluencia:v1/RegistrarAfluenciaLote"/>
-      <wsdl:input><soap:body use="literal"/></wsdl:input>
+    <wsdl:operation name="ConsultarCarga">
+      <soap:operation soapAction="urn:troletrace:afluencia:v1/ConsultarCarga"/>
+      <wsdl:input><soap:header message="tns:CredencialMensaje" part="credencial" use="literal"/><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+      <wsdl:fault name="ErrorTrolebus"><soap:fault name="ErrorTrolebus" use="literal"/></wsdl:fault>
+    </wsdl:operation>
+    <wsdl:operation name="RegistrarAfluencia">
+      <soap:operation soapAction="urn:troletrace:afluencia:v1/RegistrarAfluencia"/>
+      <wsdl:input><soap:header message="tns:CredencialMensaje" part="credencial" use="literal"/><soap:body use="literal"/></wsdl:input>
       <wsdl:output><soap:body use="literal"/></wsdl:output>
       <wsdl:fault name="ErrorTrolebus"><soap:fault name="ErrorTrolebus" use="literal"/></wsdl:fault>
     </wsdl:operation>
     <wsdl:operation name="ConsultarParada">
       <soap:operation soapAction="urn:troletrace:afluencia:v1/ConsultarParada"/>
-      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:input><soap:header message="tns:CredencialMensaje" part="credencial" use="literal"/><soap:body use="literal"/></wsdl:input>
       <wsdl:output><soap:body use="literal"/></wsdl:output>
       <wsdl:fault name="ErrorTrolebus"><soap:fault name="ErrorTrolebus" use="literal"/></wsdl:fault>
     </wsdl:operation>

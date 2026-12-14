@@ -1,6 +1,6 @@
 package edu.uio.troletrace.usuario.config;
 
-import edu.uio.troletrace.shared.response.ApiResponse;
+import edu.uio.troletrace.shared.response.ApiError;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -13,8 +13,8 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Respuestas 401/403 en el mismo formato JSON (ApiResponse) que el resto de la API,
- * en lugar de la página HTML o el diálogo del navegador que Spring Security usaría por defecto.
+ * Respuestas JSON (ApiError) de la capa de seguridad, antes de llegar a un controlador:
+ *   401 NO_AUTENTICADO → no hay token (o no es válido)       403 PROHIBIDO → el rol no tiene permiso
  */
 @Component
 public class RespuestaSeguridadJson implements AuthenticationEntryPoint, AccessDeniedHandler {
@@ -27,18 +27,19 @@ public class RespuestaSeguridadJson implements AuthenticationEntryPoint, AccessD
 
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response, AuthenticationException e) throws IOException {
-        escribir(response, HttpServletResponse.SC_UNAUTHORIZED, "Inicia sesión para continuar");
+        escribir(request, response, HttpServletResponse.SC_UNAUTHORIZED, "NO_AUTENTICADO", "Inicia sesión para continuar (falta el token)");
     }
 
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException e) throws IOException {
-        escribir(response, HttpServletResponse.SC_FORBIDDEN, "Tu rol no permite realizar esta acción");
+        escribir(request, response, HttpServletResponse.SC_FORBIDDEN, "PROHIBIDO", "Tu rol no permite realizar esta acción");
     }
 
-    private void escribir(HttpServletResponse response, int status, String mensaje) throws IOException {
+    public void escribir(HttpServletRequest request, HttpServletResponse response, int status, String error, String mensaje) throws IOException {
         response.setStatus(status);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
-        json.writeValue(response.getOutputStream(), ApiResponse.error(mensaje, null));
+        if (status == HttpServletResponse.SC_UNAUTHORIZED) response.setHeader("WWW-Authenticate", "Bearer");
+        json.writeValue(response.getOutputStream(), ApiError.de(status, error, mensaje, request.getRequestURI()));
     }
 }

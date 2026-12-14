@@ -10,7 +10,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
  *
  * SOLID (D): los servicios dependen de esta interfaz.
  */
-public interface ActividadRepository extends JpaRepository<Actividad, String> {
+public interface ActividadRepository extends JpaRepository<Actividad, Long> {
 
     List<Actividad> findTop500ByOrderByFechaDesc();
 }

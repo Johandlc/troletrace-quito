@@ -1,6 +1,8 @@
 package edu.uio.troletrace.auditoria.model;
 
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
@@ -11,7 +13,8 @@ import java.time.Instant;
 public class Actividad {
 
     @Id
-    private String id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
     private Instant fecha;
     private String texto;
     /** int | ext | danger | neutral — usado por la UI para colorear. */
@@ -22,11 +25,11 @@ public class Actividad {
     public Actividad() {
     }
 
-    public String getId() {
+    public Long getId() {
         return id;
     }
 
-    public void setId(String id) {
+    public void setId(Long id) {
         this.id = id;
     }
 

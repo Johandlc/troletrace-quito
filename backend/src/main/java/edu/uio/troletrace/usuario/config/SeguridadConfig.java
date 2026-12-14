@@ -1,9 +1,7 @@
 package edu.uio.troletrace.usuario.config;
 
+import edu.uio.troletrace.usuario.security.JwtFiltro;
 import jakarta.servlet.DispatcherType;
-import edu.uio.troletrace.usuario.model.Usuario;
-import edu.uio.troletrace.usuario.repository.UsuarioRepository;
-import java.time.Instant;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -11,57 +9,55 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * Composition root de la seguridad (equivale a UsuarioServletConfig del proyecto de referencia).
+ * Composition root de la seguridad: API sin estado con JWT.
  *
- * Reglas de acceso:
- *  - Público (sin login): login, portada, token CSRF, Swagger y WSDL.
- *  - USUARIO o ADMIN (con sesión): lecturas GET de lo que ve un pasajero: movilidad (planificador, estado,
- *    mapa de calor, resumen), paradas, rutas, unidades, clima y la serie del día de una simulación.
- *  - Sólo ADMIN: todo lo demás: registros de afluencia, alertas, auditoría, listado y ejecución de
- *    simulaciones, integraciones externas, servicio SOAP /ws/afluencia, usuarios y cualquier escritura.
+ * Cada petición trae "Authorization: Bearer <token>"; JwtFiltro lo verifica antes de estas reglas.
+ * Sin sesión ni cookies, así que no hace falta CSRF (un sitio ajeno no puede leer ni enviar el token).
  *
- * Corrige los problemas del proyecto de referencia: allí /api/clientes no exigía sesión,
- * la sesión no cambiaba de id al autenticarse (fijación de sesión) y no había protección CSRF.
+ * Matriz de permisos (401 = sin token o token inválido, 403 = el rol no alcanza):
+ * ┌──────────────────────────────────────────────────────────────┬─────────┬─────────┬───────┐
+ * │ Ruta                                                         │ Público │ USUARIO │ ADMIN │
+ * ├──────────────────────────────────────────────────────────────┼─────────┼─────────┼───────┤
+ * │ POST /auth/login · /auth/registro · GET /auth/portada        │   sí    │   sí    │  sí   │
+ * │ GET  /auth/disponible (validación asíncrona del registro)    │   sí    │   sí    │  sí   │
+ * │ GET  /ws/afluencia?wsdl · POST /ws/** (SOAP: credencial      │   sí    │   sí    │  sí   │
+ * │      del sistema externo dentro del sobre)                   │         │         │       │
+ * │ GET  movilidad, paradas, rutas, unidades, clima, serie       │   401   │   sí    │  sí   │
+ * │ /favoritas/mias · /avisos/mios · /eventos · /auth/me         │   401   │   sí    │  sí   │
+ * │ Todo lo demás de /api/** (escrituras, afluencia, alertas,    │   401   │   403   │  sí   │
+ * │ cargas, abordajes, usuarios, auditoría, reportes…)           │         │         │       │
+ * └──────────────────────────────────────────────────────────────┴─────────┴─────────┴───────┘
  *
- * SOLID (S/D): aquí sólo se cablea; las reglas de negocio viven en AuthServiceImpl.
+ * SOLID (S/D): aquí sólo se cablea; emitir y verificar tokens es de JwtService, las credenciales de AuthServiceImpl.
  */
 @Configuration
 @EnableMethodSecurity
 public class SeguridadConfig {
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, RespuestaSeguridadJson respuestas,
-                                                   SecurityContextRepository contexto) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, RespuestaSeguridadJson respuestas, JwtFiltro jwtFiltro) throws Exception {
         http.cors(Customizer.withDefaults())
-                // CSRF para una SPA: el token viaja en la cookie XSRF-TOKEN y vuelve en la cabecera X-XSRF-TOKEN.
-                // /simulador/** (API externa simulada) y /ws/** (SOAP, servidor-a-servidor con HTTP Basic): sin CSRF.
-                // Un sitio ajeno no puede enviar text/xml a /ws/** sin preflight CORS, que sólo está abierto para /api/**.
-                .csrf(csrf -> csrf.spa().ignoringRequestMatchers("/simulador/**", "/ws/**"))
-                .securityContext(sc -> sc.securityContextRepository(contexto))
-                .sessionManagement(s -> s.sessionFixation(f -> f.changeSessionId()))
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .headers(h -> h.frameOptions(f -> f.sameOrigin()))
                 .formLogin(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
-                // HTTP Basic sólo para clientes de API (curl, scripts); el navegador usa la sesión.
-                .httpBasic(b -> b.authenticationEntryPoint(respuestas))
+                .addFilterBefore(jwtFiltro, UsernamePasswordAuthenticationFilter.class)
                 .exceptionHandling(e -> e.authenticationEntryPoint(respuestas).accessDeniedHandler(respuestas))
                 .authorizeHttpRequests(a -> a
                         .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll() // respuestas en curso (SSE) y páginas de error
-                        .requestMatchers("/api/v1/auth/login", "/api/v1/auth/registro", "/api/v1/auth/portada", "/api/v1/auth/csrf").permitAll()
+                        .requestMatchers("/api/v1/auth/login", "/api/v1/auth/registro", "/api/v1/auth/portada", "/api/v1/auth/disponible").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/simulador/**").permitAll() // sólo existe con el simulador de sensores activado
-                        .requestMatchers(HttpMethod.GET, "/ws/**").permitAll() // ?wsdl
-                        .requestMatchers("/ws/**").hasRole("ADMIN")
+                        .requestMatchers("/ws/**").permitAll() // SOAP: la credencial del sistema externo va en el sobre
                         .requestMatchers("/api/v1/auth/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/movilidad/**", "/api/v1/paradas/**", "/api/v1/rutas/**",
                                 "/api/v1/unidades/**", "/api/v1/clima/**", "/api/v1/simulaciones/*/serie")
@@ -73,26 +69,9 @@ public class SeguridadConfig {
         return http.build();
     }
 
-    /** Guarda el SecurityContext en la sesión HTTP; AuthController lo usa al iniciar sesión. */
-    @Bean
-    public SecurityContextRepository securityContextRepository() {
-        return new HttpSessionSecurityContextRepository();
-    }
-
-    /** BCrypt por defecto, con prefijo {bcrypt} para poder migrar de algoritmo en el futuro. */
+    /** BCrypt por defecto (prefijo {bcrypt}); se compara siempre con matches(), nunca con equals(). */
     @Bean
     public PasswordEncoder passwordEncoder() {
         return PasswordEncoderFactories.createDelegatingPasswordEncoder();
-    }
-
-    /** Carga usuarios para HTTP Basic. El login del navegador pasa por AuthServiceImpl (con bloqueo). */
-    @Bean
-    public UserDetailsService userDetailsService(UsuarioRepository repository) {
-        return username -> {
-            Usuario u = repository.findByUsernameIgnoreCase(username)
-                    .orElseThrow(() -> new UsernameNotFoundException(username));
-            return User.withUsername(u.getUsername()).password(u.getPasswordHash()).roles(u.getRol().name())
-                    .disabled(!u.isActivo()).accountLocked(u.estaBloqueado(Instant.now())).build();
-        };
     }
 }

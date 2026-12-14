@@ -3,12 +3,14 @@ package edu.uio.troletrace.aviso.controller;
 import edu.uio.troletrace.aviso.dto.AvisoDto;
 import edu.uio.troletrace.aviso.service.AvisoService;
 import edu.uio.troletrace.shared.response.ApiResponse;
+import edu.uio.troletrace.shared.response.Respuestas;
 import edu.uio.troletrace.usuario.service.SesionActual;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -37,9 +39,9 @@ public class AvisoController {
     }
 
     @PostMapping("/mios")
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<AvisoDto> crearMio(@Valid @RequestBody AvisoDto dto, Authentication auth) {
-        return ApiResponse.ok("Aviso creado", service.crearMio(sesion.usuarioId(auth), dto));
+    public ResponseEntity<ApiResponse<AvisoDto>> crearMio(@Valid @RequestBody AvisoDto dto, Authentication auth) {
+        AvisoDto creado = service.crearMio(sesion.usuarioId(auth), dto);
+        return Respuestas.creado("Aviso creado", creado, creado.id());
     }
 
     @PatchMapping("/mios/{id}")
@@ -53,9 +55,9 @@ public class AvisoController {
     }
 
     @DeleteMapping("/mios/{id}")
-    public ApiResponse<Void> eliminarMio(@PathVariable Long id, Authentication auth) {
+    public ResponseEntity<Void> eliminarMio(@PathVariable Long id, Authentication auth) {
         service.eliminarMio(sesion.usuarioId(auth), id);
-        return ApiResponse.ok("Aviso eliminado", null);
+        return Respuestas.sinContenido();
     }
 
     @GetMapping
@@ -69,9 +71,9 @@ public class AvisoController {
     }
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<AvisoDto> crear(@Valid @RequestBody AvisoDto dto) {
-        return ApiResponse.ok("Aviso creado", service.crear(dto));
+    public ResponseEntity<ApiResponse<AvisoDto>> crear(@Valid @RequestBody AvisoDto dto) {
+        AvisoDto creado = service.crear(dto);
+        return Respuestas.creado("Aviso creado", creado, creado.id());
     }
 
     @PutMapping("/{id}")
@@ -85,8 +87,8 @@ public class AvisoController {
     }
 
     @DeleteMapping("/{id}")
-    public ApiResponse<Void> eliminar(@PathVariable Long id) {
+    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
         service.eliminar(id);
-        return ApiResponse.ok("Eliminado", null);
+        return Respuestas.sinContenido();
     }
 }

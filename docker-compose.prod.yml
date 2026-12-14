@@ -5,7 +5,8 @@
 #   docker compose -f docker-compose.prod.yml up -d --build
 #   → http://localhost:8080   (admin / la clave de TROLETRACE_ADMIN_PASSWORD)
 #
-# COOKIE_SECURE=false sólo porque aquí no hay HTTPS; en Render queda en true (por defecto).
+# Secretos (clave JWT, clave del administrador, credencial SOAP del sistema externo) por variables de entorno:
+# si no se definen, la clave JWT se genera al azar al arrancar.
 services:
   db:
     image: postgres:16
@@ -33,7 +34,8 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-troletrace-prod}
       DB_POOL: ${DB_POOL:-10}
       TROLETRACE_ADMIN_PASSWORD: ${TROLETRACE_ADMIN_PASSWORD:-Admin-Prod-2026}
-      COOKIE_SECURE: "false"
+      TROLETRACE_JWT_SECRET: ${TROLETRACE_JWT_SECRET:-}
+      TROLETRACE_SOAP_CLAVE: ${TROLETRACE_SOAP_CLAVE:-}
       JAVA_OPTS: -XX:MaxRAMPercentage=75
     ports: ["8080:8080"]
     deploy:

@@ -5,11 +5,15 @@ import edu.uio.troletrace.estres.dto.IniciarEstresRequest;
 import edu.uio.troletrace.estres.dto.PruebaEstresDto;
 import edu.uio.troletrace.estres.dto.RegistroEstresRequest;
 import edu.uio.troletrace.estres.service.EstresService;
+import edu.uio.troletrace.shared.response.ApiError;
 import edu.uio.troletrace.shared.response.ApiResponse;
+import edu.uio.troletrace.shared.response.Respuestas;
 import edu.uio.troletrace.usuario.service.SesionActual;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -28,7 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Prueba de estrés con datos válidos (sólo ADMIN, por la regla /api/** de SeguridadConfig).
  *   POST   /api/v1/pruebas-estres                    {cantidad: 2000|5000|10000, concurrencia: 1-100} → 201
- *   POST   /api/v1/pruebas-estres/{id}/registros     una lectura → 201 guardada · 422 rechazada con su código
+ *   POST   /api/v1/pruebas-estres/{id}/registros     una lectura → 201 guardada · 409 rechazada con su código
  *   PUT    /api/v1/pruebas-estres/{id}/finalizar     métricas del navegador → verificación en PostgreSQL
  *   GET    /api/v1/pruebas-estres                    historial
  *   GET    /api/v1/pruebas-estres/{id}
@@ -49,17 +53,20 @@ public class EstresController {
 
     @Operation(summary = "Abre una prueba de estrés de 2 000, 5 000 o 10 000 lecturas")
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<PruebaEstresDto> iniciar(@Valid @RequestBody IniciarEstresRequest r, Authentication auth) {
-        return ApiResponse.ok("Prueba iniciada", service.iniciar(r.cantidad(), r.concurrencia(), sesion.usuarioId(auth)));
+    public ResponseEntity<ApiResponse<PruebaEstresDto>> iniciar(@Valid @RequestBody IniciarEstresRequest r, Authentication auth) {
+        PruebaEstresDto creado = service.iniciar(r.cantidad(), r.concurrencia(), sesion.usuarioId(auth));
+        return Respuestas.creado("Prueba iniciada", creado, creado.id());
     }
 
     @Operation(summary = "Recibe una lectura de la prueba: la valida y la guarda en afluencia (fuente MODELO)")
     @PostMapping("/{id}/registros")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> registrar(@PathVariable long id, @Valid @RequestBody RegistroEstresRequest r) {
+    public ResponseEntity<?> registrar(@PathVariable long id, @Valid @RequestBody RegistroEstresRequest r, HttpServletRequest req) {
         EstresService.Resultado x = service.registrar(id, r);
-        if (x.guardado()) return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(Map.of("id", x.afluenciaId())));
-        return ResponseEntity.unprocessableEntity().body(ApiResponse.error(x.mensaje(), Map.of("codigo", x.codigo())));
+        if (x.guardado())
+            return ResponseEntity.created(URI.create("/api/v1/afluencias/" + x.afluenciaId())).body(ApiResponse.ok(Map.of("id", x.afluenciaId())));
+        // 409: la lectura viola una regla (duplicada, fuera de horario…); el motivo va en detalle.codigo
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiError.de(409, "CONFLICTO", x.mensaje(), req.getRequestURI()).conDetalle(Map.of("codigo", x.codigo())));
     }
 
     @Operation(summary = "Cierra la prueba: cuenta lo guardado en PostgreSQL y guarda las métricas")
@@ -79,8 +86,8 @@ public class EstresController {
     }
 
     @DeleteMapping("/{id}")
-    public ApiResponse<Void> eliminar(@PathVariable long id) {
+    public ResponseEntity<Void> eliminar(@PathVariable long id) {
         service.eliminar(id);
-        return ApiResponse.ok("Prueba eliminada con sus lecturas", null);
+        return Respuestas.sinContenido();
     }
 }

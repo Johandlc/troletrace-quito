@@ -3,51 +3,42 @@ package edu.uio.troletrace.usuario.controller;
 import edu.uio.troletrace.shared.response.ApiResponse;
 import edu.uio.troletrace.usuario.dto.LoginRequest;
 import edu.uio.troletrace.usuario.dto.PortadaResponse;
-import edu.uio.troletrace.usuario.dto.SesionResponse;
-import edu.uio.troletrace.usuario.service.AuthService;
-import edu.uio.troletrace.usuario.service.ResultadoAutenticacion;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
-import jakarta.validation.Valid;
-import java.util.List;
-import java.util.Map;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
-import org.springframework.security.web.context.SecurityContextRepository;
-import org.springframework.security.web.csrf.CsrfToken;
 import edu.uio.troletrace.usuario.dto.RegistroRequest;
+import edu.uio.troletrace.usuario.dto.SesionResponse;
+import edu.uio.troletrace.usuario.dto.TokenResponse;
 import edu.uio.troletrace.usuario.dto.UsuarioRequest;
 import edu.uio.troletrace.usuario.model.Rol;
+import edu.uio.troletrace.usuario.repository.UsuarioRepository;
+import edu.uio.troletrace.usuario.security.JwtService;
+import edu.uio.troletrace.usuario.service.AuthService;
+import edu.uio.troletrace.usuario.service.ResultadoAutenticacion;
 import edu.uio.troletrace.usuario.service.UsuarioService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import java.net.URI;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Capa de presentación de la autenticación: recibe la petición, delega en AuthService y
- * gestiona la sesión HTTP (como el AuthController del proyecto de referencia).
+ * Autenticación con JWT (sin sesión en el servidor).
  *
- *   POST /api/v1/auth/login    → 200 sesión · 400 datos inválidos · 401 credenciales · 423 bloqueada
- *   POST /api/v1/auth/registro → 201 cuenta USUARIO creada y sesión iniciada · 400 · 409 usuario o correo ya existe
- *   POST /api/v1/auth/logout   → 204
- *   GET  /api/v1/auth/me       → 200 sesión actual · 401 sin sesión
- *   GET  /api/v1/auth/portada  → 200 datos públicos del login
- *   GET  /api/v1/auth/csrf     → 200 token CSRF (también lo deja en la cookie XSRF-TOKEN)
+ *   POST /api/v1/auth/login      → 200 {token, sesion} · 400 datos inválidos · 401 credenciales · 423 bloqueada
+ *   POST /api/v1/auth/registro   → 201 + Location, cuenta USUARIO creada y su token · 400 · 409 usuario o correo ya existe
+ *   GET  /api/v1/auth/disponible?username=  → 200 {disponible} (validación asíncrona del formulario de registro)
+ *   POST /api/v1/auth/logout     → 204 (el cliente borra su token; queda en la auditoría)
+ *   GET  /api/v1/auth/me         → 200 usuario del token · 401 sin token
+ *   GET  /api/v1/auth/portada    → 200 datos públicos del login
  *
- * SOLID:
- *  - S: sólo HTTP y sesión; la regla "¿credenciales válidas?" está en AuthServiceImpl.
- *  - D: depende de las interfaces AuthService y SecurityContextRepository.
+ * SOLID: S (sólo HTTP; "¿credenciales válidas?" está en AuthServiceImpl y el token en JwtService) y D (interfaces).
  */
 @Tag(name = "Autenticación")
 @RestController
@@ -56,56 +47,48 @@ public class AuthController {
 
     private final AuthService authService;
     private final UsuarioService usuarioService;
-    private final SecurityContextRepository contextoRepositorio;
-    private final SecurityContextLogoutHandler logoutHandler = new SecurityContextLogoutHandler();
+    private final UsuarioRepository usuarios;
+    private final JwtService jwt;
 
-    public AuthController(AuthService authService, UsuarioService usuarioService, SecurityContextRepository contextoRepositorio) {
+    public AuthController(AuthService authService, UsuarioService usuarioService, UsuarioRepository usuarios, JwtService jwt) {
         this.authService = authService;
         this.usuarioService = usuarioService;
-        this.contextoRepositorio = contextoRepositorio;
+        this.usuarios = usuarios;
+        this.jwt = jwt;
     }
 
-    @Operation(summary = "Inicia sesión y crea la cookie de sesión")
+    @Operation(summary = "Comprueba usuario y contraseña (BCrypt) y devuelve un JWT")
     @PostMapping("/login")
-    public ApiResponse<SesionResponse> login(@Valid @RequestBody LoginRequest datos, HttpServletRequest request,
-                                             HttpServletResponse response) {
+    public ApiResponse<TokenResponse> login(@Valid @RequestBody LoginRequest datos) {
         ResultadoAutenticacion r = authService.autenticar(datos.username(), datos.password());
-        iniciarSesion(r, request, response);
-        return ApiResponse.ok("Bienvenido, " + r.sesion().nombre(), r.sesion());
+        return ApiResponse.ok("Bienvenido, " + r.sesion().nombre(), token(r));
     }
 
-    @Operation(summary = "Crea una cuenta de pasajero (rol USUARIO) e inicia sesión")
+    @Operation(summary = "Crea una cuenta de pasajero (rol USUARIO) y devuelve su JWT")
     @PostMapping("/registro")
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<SesionResponse> registro(@Valid @RequestBody RegistroRequest datos, HttpServletRequest request,
-                                                HttpServletResponse response) {
+    public ResponseEntity<ApiResponse<TokenResponse>> registro(@Valid @RequestBody RegistroRequest datos) {
         usuarioService.crear(new UsuarioRequest(datos.username(), datos.nombre(), datos.correo(), Rol.USUARIO.name(), datos.password()));
         ResultadoAutenticacion r = authService.iniciarRecienCreado(datos.username());
-        iniciarSesion(r, request, response);
-        return ApiResponse.ok("Cuenta creada. Bienvenido, " + r.sesion().nombre(), r.sesion());
+        return ResponseEntity.created(URI.create("/api/v1/auth/me"))
+                .body(ApiResponse.ok("Cuenta creada. Bienvenido, " + r.sesion().nombre(), token(r)));
     }
 
-    private void iniciarSesion(ResultadoAutenticacion r, HttpServletRequest request, HttpServletResponse response) {
-        Authentication auth = UsernamePasswordAuthenticationToken.authenticated(r.principal(), null,
-                List.of(new SimpleGrantedAuthority(r.principal().rol().autoridad())));
-        SecurityContext contexto = SecurityContextHolder.createEmptyContext();
-        contexto.setAuthentication(auth);
-        SecurityContextHolder.setContext(contexto);
-
-        // Evita la fijación de sesión: si ya existía una sesión, se le cambia el id.
-        if (request.getSession(false) != null) request.changeSessionId();
-        contextoRepositorio.saveContext(contexto, request, response);
+    @Operation(summary = "¿Está libre este nombre de usuario? (se consulta mientras se escribe)")
+    @GetMapping("/disponible")
+    public ApiResponse<Map<String, Boolean>> disponible(@RequestParam String username) {
+        String u = username.trim();
+        boolean valido = u.matches("[A-Za-z0-9._-]{3,40}");
+        return ApiResponse.ok(Map.of("disponible", valido && !usuarios.existsByUsernameIgnoreCase(u)));
     }
 
-    @Operation(summary = "Cierra la sesión actual")
+    @Operation(summary = "Cierra la sesión (el cliente descarta el token)")
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(Authentication auth, HttpServletRequest request, HttpServletResponse response) {
+    public ResponseEntity<Void> logout(Authentication auth) {
         if (auth != null) authService.registrarCierre(auth.getName());
-        logoutHandler.logout(request, response, auth);
         return ResponseEntity.noContent().build();
     }
 
-    @Operation(summary = "Usuario de la sesión actual")
+    @Operation(summary = "Usuario dueño del token")
     @GetMapping("/me")
     public ApiResponse<SesionResponse> me(Authentication auth) {
         return ApiResponse.ok(authService.sesion(auth.getName()));
@@ -117,9 +100,7 @@ public class AuthController {
         return ApiResponse.ok(authService.portada());
     }
 
-    @Operation(summary = "Entrega el token CSRF (la SPA lo pide antes del primer POST)")
-    @GetMapping("/csrf")
-    public ApiResponse<Map<String, String>> csrf(CsrfToken token) {
-        return ApiResponse.ok(Map.of("headerName", token.getHeaderName(), "token", token.getToken()));
+    private TokenResponse token(ResultadoAutenticacion r) {
+        return new TokenResponse(jwt.emitir(r.principal()), "Bearer", jwt.vencimiento().toEpochMilli(), r.sesion());
     }
 }

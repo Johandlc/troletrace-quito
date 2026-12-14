@@ -1,6 +1,7 @@
 package edu.uio.troletrace.usuario.controller;
 
 import edu.uio.troletrace.shared.response.ApiResponse;
+import edu.uio.troletrace.shared.response.Respuestas;
 import edu.uio.troletrace.usuario.dto.UsuarioRequest;
 import edu.uio.troletrace.usuario.dto.UsuarioResponse;
 import edu.uio.troletrace.usuario.dto.UsuarioUpdateRequest;
@@ -9,6 +10,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -37,9 +39,9 @@ public class UsuarioController {
     }
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<UsuarioResponse> crear(@Valid @RequestBody UsuarioRequest request) {
-        return ApiResponse.ok("Usuario creado", service.crear(request));
+    public ResponseEntity<ApiResponse<UsuarioResponse>> crear(@Valid @RequestBody UsuarioRequest request) {
+        UsuarioResponse creado = service.crear(request);
+        return Respuestas.creado("Usuario creado", creado, creado.id());
     }
 
     @PatchMapping("/{id}")
@@ -53,8 +55,8 @@ public class UsuarioController {
     }
 
     @DeleteMapping("/{id}")
-    public ApiResponse<Void> desactivar(@PathVariable Long id, Authentication auth) {
+    public ResponseEntity<Void> desactivar(@PathVariable Long id, Authentication auth) {
         service.desactivar(id, auth.getName());
-        return ApiResponse.ok("Usuario desactivado", null);
+        return Respuestas.sinContenido();
     }
 }

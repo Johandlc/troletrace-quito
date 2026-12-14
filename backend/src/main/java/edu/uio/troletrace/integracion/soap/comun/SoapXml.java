@@ -75,6 +75,32 @@ public final class SoapXml {
         throw new IllegalArgumentException("soap:Body vacío");
     }
 
+    /** Elemento de soap:Header con ese namespace y nombre (null si no hay cabecera o no está). */
+    public static Element cabecera(Document envelope, String ns, String nombreLocal) {
+        NodeList headers = envelope.getElementsByTagNameNS(SOAP11, "Header");
+        if (headers.getLength() == 0) return null;
+        for (Node n = headers.item(0).getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (n instanceof Element e && ns.equals(e.getNamespaceURI()) && nombreLocal.equals(e.getLocalName())) return e;
+        }
+        return null;
+    }
+
+    /** Primer hijo con ese nombre local (null si no existe). */
+    public static Element hijo(Element padre, String nombreLocal) {
+        for (Node n = padre.getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (n instanceof Element e && nombreLocal.equals(e.getLocalName())) return e;
+        }
+        return null;
+    }
+
+    /** Hijos elemento (ignora texto y comentarios). */
+    public static java.util.List<Element> hijos(Element padre) {
+        java.util.List<Element> l = new java.util.ArrayList<>();
+        if (padre == null) return l;
+        for (Node n = padre.getFirstChild(); n != null; n = n.getNextSibling()) if (n instanceof Element e) l.add(e);
+        return l;
+    }
+
     /** Texto del primer hijo con ese nombre local (null si no existe). */
     public static String texto(Element padre, String nombreLocal) {
         for (Node n = padre.getFirstChild(); n != null; n = n.getNextSibling()) {
