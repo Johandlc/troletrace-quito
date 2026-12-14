@@ -23,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReporteServiceImpl implements ReporteService {
 
     private static final ZoneId QUITO = ZoneId.of("America/Guayaquil");
-    private static final List<String> FUENTES = List.of("MANUAL", "SOAP", "API_EXTERNA", "SIMULACION");
+    private static final List<String> FUENTES = List.of("MANUAL", "SOAP", "API_EXTERNA", "SIMULACION", "MODELO");
 
     private final JdbcTemplate jdbc;
 

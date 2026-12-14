@@ -9,5 +9,7 @@ public enum FuenteDato {
     /** Traído por REST desde la API externa de sensores de conteo. */
     API_EXTERNA,
     /** Generado por el motor de simulación. */
-    SIMULACION
+    SIMULACION,
+    /** Modelo de demanda calibrado con cifras oficiales (prueba de estrés con datos válidos). */
+    MODELO
 }

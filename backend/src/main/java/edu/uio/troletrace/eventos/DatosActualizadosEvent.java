@@ -7,7 +7,7 @@ package edu.uio.troletrace.eventos;
  * @param tipo      "afluencia" o "simulacion"
  * @param paradaId  parada afectada (null si son varias)
  * @param registros cuántos registros llegaron
- * @param fuente    MANUAL, SOAP, API_EXTERNA o SIMULACION
+ * @param fuente    MANUAL, SOAP, API_EXTERNA, SIMULACION o MODELO
  */
 public record DatosActualizadosEvent(String tipo, Long paradaId, int registros, String fuente) {
 }

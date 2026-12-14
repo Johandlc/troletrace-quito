@@ -38,6 +38,16 @@ export const api = {
   eliminarAviso(id) { return this.remoto ? http.del(`/avisos/mios/${id}`) : Promise.resolve(localApi.eliminarAviso(id)) },
   avisoEnviado(id) { return this.remoto ? http.post(`/avisos/mios/${id}/enviado`) : Promise.resolve(localApi.actualizarAviso(id, { ultimoEnvio: Date.now() })) },
 
+  // ---- prueba de estrés con datos válidos (ADMIN): 2 000, 5 000 o 10 000 lecturas, una por petición
+  iniciarEstres(cantidad, concurrencia) { return this.remoto ? http.post('/pruebas-estres', { cantidad, concurrencia }) : Promise.resolve().then(() => localApi.iniciarEstres(cantidad, concurrencia)) },
+  registrarEstres(id, l) {
+    const cuerpo = { fila: l.fila, paradaId: l.paradaId, registradoEn: l.registradoEn, personasEspera: l.personasEspera, ingresos: l.ingresos, salidas: l.salidas, sentido: l.sentido }
+    return this.remoto ? http.post(`/pruebas-estres/${id}/registros`, cuerpo) : Promise.resolve().then(() => localApi.registrarEstres(id, cuerpo))
+  },
+  finalizarEstres(id, metricas) { return this.remoto ? http.put(`/pruebas-estres/${id}/finalizar`, metricas) : Promise.resolve().then(() => localApi.finalizarEstres(id, metricas)) },
+  pruebasEstres() { return this.remoto ? http.get('/pruebas-estres') : Promise.resolve(localApi.pruebasEstres()) },
+  eliminarPruebaEstres(id) { return this.remoto ? http.del(`/pruebas-estres/${id}`) : Promise.resolve().then(() => localApi.eliminarPruebaEstres(id)) },
+
   // ---- cargas SOAP masivas (ADMIN): 2 000, 5 000, 10 000 o 100 000 registros
   simularCargaSoap(cantidad, porcentajeErrores) { return this.remoto ? http.post('/cargas/simular-soap', { cantidad, porcentajeErrores }) : Promise.resolve().then(() => localApi.simularCargaSoap(cantidad, porcentajeErrores)) },
   cargas() { return this.remoto ? http.get('/cargas') : Promise.resolve(localApi.cargas()) },

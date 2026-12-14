@@ -39,7 +39,7 @@ function tablas(paradas, rutas) {
     afluencias: { titulo: 'Afluencia', paginada: true, campos: [
       ['paradaId', 'Parada', 'parada', true, P], ['registradoEn', 'Fecha y hora', 'fechahora'], ['personasEspera', 'Personas esperando', 'entero', true],
       ['ingresos', 'Ingresos', 'entero'], ['salidas', 'Salidas', 'entero'], ['sentido', 'Sentido', 'opciones', false, ['SN', 'NS']],
-      ['fuente', 'Fuente', 'opciones', false, ['MANUAL', 'SOAP', 'API_EXTERNA', 'SIMULACION']], ['cargaId', 'Carga SOAP', 'entero', false, null, true],
+      ['fuente', 'Fuente', 'opciones', false, ['MANUAL', 'SOAP', 'API_EXTERNA', 'SIMULACION', 'MODELO']], ['cargaId', 'Carga SOAP', 'entero', false, null, true],
     ] },
     alertas: { titulo: 'Alertas', campos: [
       ['paradaId', 'Parada', 'parada', true, P], ['nivel', 'Nivel', 'opciones', true, ['INFO', 'MEDIA', 'ALTA', 'CRITICA']],

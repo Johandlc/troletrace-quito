@@ -191,6 +191,33 @@ La pantalla **Integraciones › Servicio SOAP** arma y envía estos sobres desde
 Otro sistema puede mandar sus propios lotes a `/ws/afluencia` con la operación `RegistrarAfluenciaLote` (hasta 1 000 `<t:registro>`);
 la respuesta trae `guardados`, `rechazados` y el detalle de hasta 100 rechazos.
 
+## Prueba de estrés con datos válidos (2 000, 5 000 y 10 000 lecturas)
+
+**Integraciones › Prueba de estrés** (sólo administrador). El navegador envía las lecturas **una por petición** y
+10, 25 o 50 a la vez por la API REST real (`POST /api/v1/pruebas-estres/{id}/registros`): sesión, CSRF, validación
+y un `INSERT` en PostgreSQL por lectura, como un contador real. Al terminar, `PUT …/finalizar` cuenta con SQL lo que
+quedó en `afluencia` y lo compara con las respuestas que recibió el navegador.
+
+Las lecturas **no llevan errores a propósito**: salen de un modelo de demanda calibrado con cifras oficiales y
+cumplen todas las reglas, así que se guardan como datos válidos (`fuente = MODELO`) y entran en reportes y recomendaciones.
+
+| Dato | Valor | Fuente |
+|---|---|---|
+| Paradas | Las 35 del corredor | OpenStreetMap (tabla `parada`) |
+| Horario | L-V 05:00–22:00 · sábado 06:00–21:00 · domingo 06:00–20:00 | Circuito C1, Empresa de Pasajeros de Quito |
+| Demanda | 120 000 viajes en día laborable · 82 000 sábado · 60 000 domingo | Balance oficial de diciembre de 2026 (El Comercio) |
+
+Cada lectura es un intervalo de 5 minutos de una parada de los últimos 7 días: ingresos y salidas reparten la demanda
+del día según la capacidad de la parada y la curva horaria del proyecto; las personas esperando salen de las llegadas
+por minuto y la frecuencia. Con la semana completa, la suma de ingresos reproduce la demanda oficial (±3 %, probado en
+`estres.test.js`). Antes de enviar, la pantalla revisa las 7 reglas (`ReglasAforo.java` / `lib/estres.js`): parada
+activa, horario de operación, ni futura ni de hace más de 8 semanas, personas entre 0 y el doble de la capacidad,
+ingresos y salidas entre 0 y 5 000, sentido válido y una sola lectura por parada cada 5 minutos.
+
+Resultado: peticiones por segundo, latencias p50/p95/p99/máxima, histograma, tiempo de validar y guardar en el
+servidor, errores HTTP y motivo de cada rechazo. Cada prueba queda en `carga_datos` (tipo `ESTRES`) + `prueba_estres`
+(V7); borrarla borra sus lecturas en cascada.
+
 ## Ambiente de producción y prueba de sobrecarga
 
 ```bash

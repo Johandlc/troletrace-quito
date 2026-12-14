@@ -12,7 +12,7 @@ import { colorPct } from '@/lib/colores'
 const hoy = () => new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10) // fecha de Quito
 const haceDias = (n) => new Date(Date.now() - 5 * 3600_000 - n * 86400_000).toISOString().slice(0, 10)
 const RANGOS = [['Hoy', 0], ['7 días', 6], ['30 días', 29]]
-const FUENTES = [{ value: '', label: 'Todas las fuentes' }, { value: 'MANUAL', label: 'Conteo manual' }, { value: 'SOAP', label: 'SOAP' }, { value: 'API_EXTERNA', label: 'Sensores (API)' }, { value: 'SIMULACION', label: 'Simulación' }]
+const FUENTES = [{ value: '', label: 'Todas las fuentes' }, { value: 'MANUAL', label: 'Conteo manual' }, { value: 'SOAP', label: 'SOAP' }, { value: 'API_EXTERNA', label: 'Sensores (API)' }, { value: 'SIMULACION', label: 'Simulación' }, { value: 'MODELO', label: 'Modelo de demanda (prueba de estrés)' }]
 const nombreFuente = (f) => FUENTES.find((x) => x.value === f)?.label ?? f
 
 export default function Reportes() {

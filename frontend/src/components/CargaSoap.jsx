@@ -35,7 +35,7 @@ export default function CargaSoap() {
   const [errores, setErrores] = useState(null)
   const sondeo = useRef(null)
 
-  const cargarHistorial = useCallback(() => api.cargas().then(setHistorial).catch((e) => setErrorPantalla(e.message)), [])
+  const cargarHistorial = useCallback(() => api.cargas().then((l) => setHistorial(l.filter((c) => c.tipo !== 'ESTRES'))).catch((e) => setErrorPantalla(e.message)), [])
 
   const seguir = useCallback((id) => {
     clearTimeout(sondeo.current)

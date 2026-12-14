@@ -2,10 +2,11 @@
 // (35 paradas, 4 rutas, 46 unidades) y una simulación de 10 000 registros generada en el navegador con
 // el mismo modelo que el backend (lib/modelo.js). Los cambios viven sólo en memoria hasta recargar.
 import { CANTIDADES, generador, validar } from '../lib/cargaSoap'
+import { CANTIDADES_ESTRES, validarLectura } from '../lib/estres'
 import datos from '../../../database/datos/paradas-trolebus.json'
 import { datosBase, simular, estadoCorredor, recomendar, minutoQuito, aleatorio, personasEn, sentidoDe, INICIO_SERVICIO, FIN_SERVICIO } from '../lib/modelo'
 
-const db = { paradas: [], rutas: [], unidades: [], afluencias: [], alertas: [], clima: [], simulaciones: [], actividad: [], favoritas: [], avisos: [], cargas: [], cargaErrores: [] }
+const db = { paradas: [], rutas: [], unidades: [], afluencias: [], alertas: [], clima: [], simulaciones: [], actividad: [], favoritas: [], avisos: [], cargas: [], cargaErrores: [], pruebas: [] }
 let secuencia = 100000
 const ahora = () => Date.now()
 const registrar = (texto, tono = 'neutral') => db.actividad.unshift({ id: 'A-' + (secuencia++).toString(36), fecha: ahora(), texto, tono, usuario: 'local' })
@@ -74,6 +75,7 @@ const COLS = { paradas: 'paradas', rutas: 'rutas', unidades: 'unidades', afluenc
 // Modo local: favoritas y avisos de la cuenta en este navegador; eventos en vivo dentro de la pestaña.
 const oyentes = new Set()
 const avisar = (d) => oyentes.forEach((f) => f(d))
+const publico = ({ _vistos, histograma, rechazos, ...x }) => ({ ...x, rechazosPorCodigo: { ...x.rechazosPorCodigo } }) // eslint-disable-line no-unused-vars
 const usuarioLocal = () => { try { return JSON.parse(sessionStorage.getItem('troletrace.sesion'))?.username ?? 'anonimo' } catch { return 'anonimo' } }
 const leerLS = (k) => { try { return JSON.parse(localStorage.getItem(k)) ?? [] } catch { return [] } }
 const guardarLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* modo privado */ } }
@@ -177,6 +179,61 @@ export const localApi = {
     }
     setTimeout(lote, 0)
     return { ...c }
+  },
+  // ---------------------------------------------------------------- prueba de estrés (modo local: sin red, mide el navegador)
+  iniciarEstres(cantidad, concurrencia) {
+    if (!CANTIDADES_ESTRES.includes(cantidad)) throw new Error('La prueba de estrés admite 2 000, 5 000 o 10 000 lecturas')
+    if (db.pruebas.some((x) => x.estado === 'EN_PROCESO')) throw new Error('Ya hay una prueba de estrés en curso; espera a que termine')
+    const id = Math.max(0, ...db.pruebas.map((x) => x.id), ...db.cargas.map((x) => x.id)) + 1
+    const pr = { id, solicitados: cantidad, guardados: 0, rechazados: 0, estado: 'EN_PROCESO', mensaje: null, iniciadoEn: ahora(), terminadoEn: null, concurrencia, rechazosPorCodigo: {}, _vistos: new Set() }
+    db.pruebas.unshift(pr)
+    registrar(`Prueba de estrés #${id} iniciada: ${cantidad} lecturas, ${concurrencia} a la vez`, 'int')
+    return publico(pr)
+  },
+  registrarEstres(id, l) {
+    const pr = db.pruebas.find((x) => x.id === id)
+    if (!pr || pr.estado !== 'EN_PROCESO') throw Object.assign(new Error(`La prueba #${id} ya terminó`), { status: 422 })
+    const p = db.paradas.find((x) => x.id === l.paradaId)
+    let m = validarLectura(l, p)
+    const clave = `${l.paradaId}|${Math.floor(l.registradoEn / 300000)}`
+    if (!m && pr._vistos.has(clave)) m = { codigo: 'DUPLICADO', mensaje: `Ya llegó una lectura de ${p.nombre} para ese intervalo` }
+    if (m) {
+      pr.rechazados++
+      pr.rechazosPorCodigo[m.codigo] = (pr.rechazosPorCodigo[m.codigo] ?? 0) + 1
+      throw Object.assign(new Error(m.mensaje), { status: 422, data: { codigo: m.codigo } })
+    }
+    pr._vistos.add(clave)
+    const a = { id: secuencia++, paradaId: p.id, registradoEn: l.registradoEn, minuto: minutoDe(l.registradoEn), personasEspera: l.personasEspera, ingresos: l.ingresos, salidas: l.salidas, sentido: l.sentido, fuente: 'MODELO', cargaId: id, creadoEn: ahora() }
+    db.afluencias.push(a)
+    pr.guardados++
+    return { id: a.id }
+  },
+  finalizarEstres(id, m) {
+    const pr = db.pruebas.find((x) => x.id === id)
+    if (!pr) throw new Error(`No existe la prueba #${id}`)
+    if (pr.estado !== 'EN_PROCESO') return publico(pr)
+    const guardadas = db.afluencias.filter((a) => a.cargaId === id)
+    Object.assign(pr, m, {
+      verificadosBd: guardadas.length,
+      diasCubiertos: new Set(guardadas.map((a) => Math.floor((a.registradoEn - 5 * 3600000) / 86400000))).size,
+      paradasCubiertas: new Set(guardadas.map((a) => a.paradaId)).size,
+      peticionesPorSeg: m.duracionMs > 0 ? Math.round((m.peticionesOk * 100000) / m.duracionMs) / 100 : null,
+      estado: guardadas.length === pr.solicitados && !pr.rechazados ? 'COMPLETADA' : guardadas.length ? 'CON_ERRORES' : 'FALLIDA',
+      terminadoEn: ahora(),
+    })
+    pr.erroresHttp = Object.entries(m.erroresHttp ?? {}).map(([k, v]) => `${k}: ${v}`).join(', ') || null
+    pr.mensaje = `${m.cancelada ? 'Detenida a mitad de camino. ' : ''}${guardadas.length} de ${pr.solicitados} lecturas guardadas y verificadas (modo local, en la memoria del navegador)`
+    registrar(`Prueba de estrés #${id}: ${pr.mensaje}`, pr.estado === 'COMPLETADA' ? 'ok' : 'warn')
+    avisar({ tipo: 'carga', registros: guardadas.length, fuente: 'MODELO' })
+    return publico(pr)
+  },
+  pruebasEstres: () => db.pruebas.map(publico),
+  eliminarPruebaEstres(id) {
+    const pr = db.pruebas.find((x) => x.id === id)
+    if (pr?.estado === 'EN_PROCESO') throw new Error('La prueba sigue en curso; espera a que termine o detenla')
+    db.pruebas = db.pruebas.filter((x) => x.id !== id)
+    db.afluencias = db.afluencias.filter((a) => a.cargaId !== id)
+    avisar({ tipo: 'carga', registros: 0 })
   },
   cargas: () => db.cargas.map((c) => ({ ...c })),
   carga(id) {
