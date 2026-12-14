@@ -1,9 +1,10 @@
 // Estado global de la SPA (patrón tipo MVC: aquí el "modelo" de la vista; el acceso a datos está en api/).
-// Sesión y rol: con backend vienen de Spring Security; en modo local se usan las cuentas de prueba.
+// Sesión y rol: con backend vienen del JWT (login → token → /auth/me); en modo local se usan las cuentas de prueba.
 // Favoritas y avisos se guardan en PostgreSQL (tablas parada_favorita y aviso) para cada cuenta.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { notifications } from '@mantine/notifications'
 import { api } from './api'
+import { alSesionVencida } from './api/http'
 import { CUENTAS_LOCALES, ROLES, puedeVer } from './lib/roles'
 
 const Ctx = createContext(null)
@@ -57,6 +58,15 @@ export function StoreProvider({ children }) {
     }
   }, [cargarCatalogos])
   useEffect(() => { iniciar() }, [iniciar])
+
+  // El interceptor avisa cuando el token venció o fue rechazado (401): se vuelve al login.
+  useEffect(() => {
+    alSesionVencida(() => {
+      setSesion(null)
+      notifications.show({ message: 'Tu sesión terminó: vuelve a iniciar sesión', color: 'blue', withBorder: true })
+    })
+    return () => alSesionVencida(null)
+  }, [])
 
   // Datos en vivo: cuando el backend avisa que llegó afluencia, las vistas recargan (agrupado cada 1,5 s).
   useEffect(() => {

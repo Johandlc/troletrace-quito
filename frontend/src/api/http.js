@@ -1,45 +1,51 @@
-// Cliente HTTP de la API interna (Spring Boot, /api/v1) — mismo patrón que EcoTrace CRM.
-//  · Envía la cookie de sesión (credentials: 'include').
-//  · CSRF: en peticiones que modifican datos reenvía la cookie XSRF-TOKEN en la cabecera X-XSRF-TOKEN.
-//  · Desenvuelve ApiResponse { success, message, data } y lanza ApiError con status y detalle.
+// Cliente HTTP de la API interna (Spring Boot, /api/v1). Es el "interceptor" del front:
+//  · agrega "Authorization: Bearer <token>" a cada petición (el JWT que devolvió el login);
+//  · si la API responde 401 (token vencido o alterado) borra el token y avisa para volver al login;
+//  · desenvuelve ApiResponse { success, message, data } y convierte los errores (ApiError) en una excepción
+//    con el mensaje, el código HTTP y los errores por campo (para mostrarlos debajo de cada campo del formulario).
 const BASE = import.meta.env.VITE_API_URL ?? '/api/v1'
+const CLAVE_TOKEN = 'troletrace.token'
 
 export class ApiError extends Error {
-  constructor(message, status, data) {
+  constructor(message, status, cuerpo) {
     super(message)
     this.status = status
-    this.data = data
+    this.error = cuerpo?.error ?? null
+    this.campos = cuerpo?.campos ?? null // { campo: 'mensaje' } en los 400 de validación
+    this.data = cuerpo?.detalle ?? null // detalle extra (p. ej. { codigo } de un rechazo)
   }
 }
 
-const leerCookie = (n) => document.cookie.split('; ').find((c) => c.startsWith(`${n}=`))?.split('=')[1]
-
-async function tokenCsrf() {
-  let t = leerCookie('XSRF-TOKEN')
-  if (!t) {
-    await fetch(`${BASE}/auth/csrf`, { credentials: 'include' })
-    t = leerCookie('XSRF-TOKEN')
-  }
-  return t ? decodeURIComponent(t) : null
+/** Dónde vive el JWT: localStorage, para que la sesión sobreviva a recargar la página. */
+export const token = {
+  leer: () => { try { return localStorage.getItem(CLAVE_TOKEN) } catch { return null } },
+  guardar: (t) => { try { localStorage.setItem(CLAVE_TOKEN, t) } catch { /* modo privado */ } },
+  borrar: () => { try { localStorage.removeItem(CLAVE_TOKEN) } catch { /* modo privado */ } },
 }
+
+let alVencer = null
+/** La app registra aquí qué hacer cuando el token deja de servir (volver al login). */
+export const alSesionVencida = (fn) => { alVencer = fn }
 
 async function request(method, path, body) {
   const headers = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  if (method !== 'GET') {
-    const t = await tokenCsrf()
-    if (t) headers['X-XSRF-TOKEN'] = t
+  const t = token.leer()
+  if (t) headers.Authorization = `Bearer ${t}`
+  let res
+  try {
+    res = await fetch(`${BASE}${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined })
+  } catch {
+    throw new ApiError('No hay conexión con el servidor', 0, null)
   }
-  const res = await fetch(`${BASE}${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'include' })
   let json = null
-  try { json = await res.json() } catch { /* sin cuerpo */ }
+  if (res.status !== 204) { try { json = await res.json() } catch { /* sin cuerpo */ } }
   if (!res.ok || json?.success === false) {
-    const campos = res.status === 400 && json?.data && typeof json.data === 'object'
-      ? ` (${Object.entries(json.data).map(([k, v]) => `${k}: ${v}`).join(', ')})` : ''
-    const msg = res.status === 401 ? 'Tu sesión terminó: vuelve a iniciar sesión' : res.status === 403 ? 'Tu rol no permite esta acción' : (json?.message || `HTTP ${res.status}`)
-    throw new ApiError(msg + campos, res.status, json?.data)
+    if (res.status === 401 && t && !path.startsWith('/auth/login')) { token.borrar(); alVencer?.() }
+    const msg = res.status === 403 ? 'Tu rol no permite esta acción' : (json?.mensaje || json?.message || `HTTP ${res.status}`)
+    throw new ApiError(msg, res.status, json)
   }
-  return json?.data
+  return json?.data ?? null
 }
 
 export const http = {
@@ -50,24 +56,12 @@ export const http = {
   del: (p) => request('DELETE', p),
 }
 
-/** Envía un sobre SOAP 1.1 a /ws/afluencia y devuelve el XML de respuesta (también en caso de Fault). */
-export async function soap(xml, accion) {
-  const res = await fetch('/ws/afluencia', {
-    method: 'POST', credentials: 'include',
-    headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: `"urn:troletrace:afluencia:v1/${accion}"` },
-    body: xml,
-  })
-  const texto = await res.text()
-  if (res.status === 401 || res.status === 403) throw new ApiError('El servicio SOAP es sólo para el administrador', res.status)
-  return { status: res.status, xml: texto }
-}
-
 /** ¿Responde el backend? Devuelve la portada pública del login o null. */
 export async function detectarBackend(timeout = 2500) {
   const ctrl = new AbortController()
   const t = setTimeout(() => ctrl.abort(), timeout)
   try {
-    const res = await fetch(`${BASE}/auth/portada`, { signal: ctrl.signal, credentials: 'include' })
+    const res = await fetch(`${BASE}/auth/portada`, { signal: ctrl.signal })
     const json = await res.json()
     return res.ok && json?.success ? json.data : null
   } catch {

@@ -15,6 +15,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
@@ -52,6 +53,7 @@ public class JwtService {
     private final JsonMapper json;
     private final Clock reloj;
 
+    @Autowired
     public JwtService(@Value("${troletrace.jwt.secreto:}") String secreto, @Value("${troletrace.jwt.minutos:480}") long minutos,
                       JsonMapper json) {
         this(secreto, minutos, json, Clock.systemUTC());

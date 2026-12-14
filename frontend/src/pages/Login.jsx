@@ -4,6 +4,11 @@
 import { useState } from 'react'
 import { motion } from 'motion/react'
 import { TextInput, PasswordInput } from '@mantine/core'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
+import { api } from '@/api'
+import { conRetraso, erroresDelServidor } from '@/lib/formularios'
 import { AlertCircle, ArrowRight, Check, HardDrive, KeyRound, Loader2, Server, ShieldCheck, UserRound } from 'lucide-react'
 import { useStore } from '@/store'
 import { Button } from '@/components/ui/button'
@@ -64,42 +69,48 @@ export default function Login() {
   )
 }
 
+const esquemaEntrar = z.object({
+  username: z.string().trim().min(1, 'Escribe tu usuario').max(40, 'Máximo 40 caracteres'),
+  password: z.string().min(1, 'Escribe tu contraseña').max(100, 'Máximo 100 caracteres'),
+})
+
 function Entrar({ login, setVista, demo }) {
-  const [u, setU] = useState('')
-  const [c, setC] = useState('')
+  const { register, handleSubmit, formState: { errors, isSubmitting, isValid } } = useForm({
+    resolver: zodResolver(esquemaEntrar), mode: 'onChange', defaultValues: { username: '', password: '' },
+  })
   const [error, setError] = useState(null)
-  const [enviando, setEnviando] = useState(null) // null | 'form' | username de la cuenta de prueba
+  const [demoEnviando, setDemoEnviando] = useState(null)
   const [mayus, setMayus] = useState(false)
 
-  const entrar = async (usuario, clave, quien) => {
-    setEnviando(quien); setError(null)
-    try { await login(usuario, clave) } catch (err) { setError(err.message); setEnviando(null) }
+  const entrar = async ({ username, password }) => {
+    setError(null)
+    try { await login(username, password) } catch (err) { setError(err.message) }
   }
-  const enviar = (e) => {
-    e.preventDefault()
-    if (!u.trim() || !c) { setError('Escribe tu usuario y tu contraseña.'); return }
-    entrar(u.trim(), c, 'form')
+  const entrarDemo = async (d) => {
+    setDemoEnviando(d.username); setError(null)
+    try { await login(d.username, d.password ?? '') } catch (err) { setError(err.message); setDemoEnviando(null) }
   }
   const revisarMayus = (e) => setMayus(e.getModifierState?.('CapsLock') ?? false)
+  const ocupado = isSubmitting || !!demoEnviando
 
   return (
-    <form onSubmit={enviar} className="w-full" noValidate>
+    <form onSubmit={handleSubmit(entrar)} className="w-full" noValidate>
       <Pestanas vista="entrar" setVista={setVista} />
       <h2 className="mt-7 text-[2rem] font-extrabold leading-tight text-quito-azul">Inicia sesión</h2>
       <p className="mt-1 text-pizarra">Entra para ver tus paradas guardadas, tus avisos y la recomendación de hoy.</p>
       <div className="mt-6 flex flex-col gap-4">
-        <TextInput size="md" label="Usuario" value={u} onChange={(e) => setU(e.currentTarget.value)} autoComplete="username" required
-          leftSection={<UserRound className="size-4" />} autoFocus />
-        <PasswordInput size="md" label="Contraseña" value={c} onChange={(e) => setC(e.currentTarget.value)} autoComplete="current-password" required
+        <TextInput size="md" label="Usuario" autoComplete="username" withAsterisk autoFocus
+          leftSection={<UserRound className="size-4" />} error={errors.username?.message} {...register('username')} />
+        <PasswordInput size="md" label="Contraseña" autoComplete="current-password" withAsterisk
           leftSection={<KeyRound className="size-4" />} onKeyUp={revisarMayus} onKeyDown={revisarMayus}
-          description={mayus ? 'Tienes activadas las mayúsculas' : undefined} />
+          description={mayus ? 'Tienes activadas las mayúsculas' : undefined} error={errors.password?.message} {...register('password')} />
         {error && (
           <p role="alert" className="flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2.5 text-sm text-quito-rojo-600">
             <AlertCircle className="mt-0.5 size-4 shrink-0" />{error}
           </p>
         )}
-        <Button type="submit" size="lg" disabled={!!enviando} className="mt-1">
-          {enviando === 'form' ? <><Loader2 className="animate-spin" />Entrando…</> : <>Entrar<ArrowRight /></>}
+        <Button type="submit" size="lg" disabled={ocupado || !isValid} className="mt-1">
+          {isSubmitting ? <><Loader2 className="animate-spin" />Entrando…</> : <>Entrar<ArrowRight /></>}
         </Button>
       </div>
 
@@ -111,14 +122,14 @@ function Entrar({ login, setVista, demo }) {
               const Icon = d.rol === 'ADMIN' ? ShieldCheck : UserRound
               return (
                 <li key={d.username}>
-                  <motion.button type="button" whileTap={{ scale: 0.985 }} disabled={!!enviando} onClick={() => entrar(d.username, d.password ?? '', d.username)}
+                  <motion.button type="button" whileTap={{ scale: 0.985 }} disabled={ocupado} onClick={() => entrarDemo(d)}
                     className="group flex w-full items-center gap-3 rounded-2xl border border-linea bg-white p-3 text-left transition-colors hover:border-quito-azul-500 disabled:opacity-60">
                     <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${d.rol === 'ADMIN' ? 'bg-quito-oro text-quito-azul' : 'bg-quito-azul text-white'}`}><Icon className="size-5" /></span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-baseline gap-2"><span className="font-bold text-tinta">{ROLES[d.rol]?.nombre ?? d.rol}</span><span className="truncate font-mono text-xs text-pizarra">{d.username}</span></span>
                       <span className="block text-xs leading-snug text-pizarra">{QUE_VE[d.rol] ?? ''}</span>
                     </span>
-                    {enviando === d.username ? <Loader2 className="size-4 animate-spin text-quito-azul" /> : <ArrowRight className="size-4 text-pizarra transition-transform group-hover:translate-x-0.5 group-hover:text-quito-azul" />}
+                    {demoEnviando === d.username ? <Loader2 className="size-4 animate-spin text-quito-azul" /> : <ArrowRight className="size-4 text-pizarra transition-transform group-hover:translate-x-0.5 group-hover:text-quito-azul" />}
                   </motion.button>
                 </li>
               )
@@ -145,39 +156,56 @@ function Pestanas({ vista, setVista }) {
 }
 
 /** Registro de pasajeros: queda con el rol USUARIO y entra de una vez. */
+const disponible = conRetraso((u) => api.usuarioDisponible(u), 400)
+const esquemaCrear = z.object({
+  nombre: z.string().trim().min(2, 'Escribe tu nombre').max(120, 'Máximo 120 caracteres'),
+  username: z.string().trim().min(3, 'Mínimo 3 caracteres').max(40, 'Máximo 40 caracteres')
+    .regex(/^[A-Za-z0-9._-]+$/, 'Usa letras, números, punto o guion')
+    // validación asíncrona: se pregunta al back si el nombre está libre mientras escribes
+    .refine(async (u) => (await disponible(u)) !== false, 'Ese usuario ya existe: elige otro'),
+  correo: z.union([z.literal(''), z.email('Correo inválido (ej. nombre@correo.com)').max(120)]),
+  password: z.string().min(8, '8 caracteres o más').max(100).regex(/[A-Za-z]/, 'Al menos una letra').regex(/\d/, 'Al menos un número'),
+  confirmar: z.string(),
+}).refine((d) => d.password === d.confirmar, { path: ['confirmar'], message: 'Las contraseñas no coinciden' }) // validación cruzada
+
 function CrearCuenta({ registrar, setVista, modo }) {
-  const [d, setD] = useState({ nombre: '', username: '', correo: '', password: '' })
-  const [error, setError] = useState(null)
-  const [enviando, setEnviando] = useState(false)
-  const cambia = (k) => (e) => { const v = e.currentTarget.value; setD((x) => ({ ...x, [k]: v })) }
+  const { register, handleSubmit, watch, setError, formState: { errors, isSubmitting, isValid, isValidating } } = useForm({
+    resolver: zodResolver(esquemaCrear), mode: 'onChange',
+    defaultValues: { nombre: '', username: '', correo: '', password: '', confirmar: '' },
+  })
+  const [error, setErrorGeneral] = useState(null)
+  const clave = watch('password')
   const reglas = [
-    ['8 caracteres o más', d.password.length >= 8],
-    ['al menos una letra', /[A-Za-z]/.test(d.password)],
-    ['al menos un número', /\d/.test(d.password)],
+    ['8 caracteres o más', clave.length >= 8],
+    ['al menos una letra', /[A-Za-z]/.test(clave)],
+    ['al menos un número', /\d/.test(clave)],
   ]
-  const usuarioValido = /^[A-Za-z0-9._-]{3,40}$/.test(d.username)
-  const valido = d.nombre.trim() && usuarioValido && reglas.every(([, ok]) => ok)
-  const enviar = async (e) => {
-    e.preventDefault()
-    setEnviando(true); setError(null)
-    try { await registrar({ ...d, correo: d.correo.trim() || undefined, nombre: d.nombre.trim() }) } catch (err) { setError(err.message) } finally { setEnviando(false) }
+  const enviar = async ({ confirmar, ...d }) => { // eslint-disable-line no-unused-vars
+    setErrorGeneral(null)
+    try {
+      await registrar({ ...d, correo: d.correo.trim() || undefined, nombre: d.nombre.trim(), username: d.username.trim() })
+    } catch (err) {
+      if (!erroresDelServidor(err, setError)) setErrorGeneral(err.message)
+    }
   }
   return (
-    <form onSubmit={enviar} className="w-full">
+    <form onSubmit={handleSubmit(enviar)} className="w-full" noValidate>
       <Pestanas vista="crear" setVista={setVista} />
       <h2 className="mt-7 text-[2rem] font-extrabold leading-tight text-quito-azul">Crea tu cuenta</h2>
       <p className="mt-1 text-pizarra">Es gratis. Guardas tus paradas, recibes avisos cuando estén holgadas y planificas tu viaje.</p>
       <div className="mt-6 flex flex-col gap-4">
-        <TextInput size="md" label="Tu nombre" value={d.nombre} onChange={cambia('nombre')} autoComplete="name" required />
-        <TextInput size="md" label="Usuario" description="Letras, números, punto o guion" value={d.username} onChange={cambia('username')} autoComplete="username" required
-          error={d.username && !usuarioValido ? 'Usa de 3 a 40 letras, números, punto o guion' : null} />
-        <TextInput size="md" label="Correo (opcional)" type="email" value={d.correo} onChange={cambia('correo')} autoComplete="email" />
-        <PasswordInput size="md" label="Contraseña" value={d.password} onChange={cambia('password')} autoComplete="new-password" required />
+        <TextInput size="md" label="Tu nombre" autoComplete="name" withAsterisk error={errors.nombre?.message} {...register('nombre')} />
+        <TextInput size="md" label="Usuario" description="Letras, números, punto o guion" autoComplete="username" withAsterisk
+          rightSection={isValidating ? <Loader2 className="size-4 animate-spin text-pizarra" /> : null}
+          error={errors.username?.message} {...register('username')} />
+        <TextInput size="md" label="Correo (opcional)" type="email" autoComplete="email" error={errors.correo?.message} {...register('correo')} />
+        <PasswordInput size="md" label="Contraseña" autoComplete="new-password" withAsterisk error={errors.password?.message} {...register('password')} />
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Requisitos de la contraseña">
           {reglas.map(([t, ok]) => <li key={t} className={`flex items-center gap-1 ${ok ? 'text-[#1F7A4D]' : 'text-pizarra'}`}><Check className={`size-3.5 ${ok ? '' : 'opacity-30'}`} />{t}</li>)}
         </ul>
+        <PasswordInput size="md" label="Repite la contraseña" autoComplete="new-password" withAsterisk error={errors.confirmar?.message} {...register('confirmar')} />
         {error && <p role="alert" className="flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2.5 text-sm text-quito-rojo-600"><AlertCircle className="mt-0.5 size-4 shrink-0" />{error}</p>}
-        <Button type="submit" size="lg" disabled={enviando || !valido} className="mt-1">{enviando ? <><Loader2 className="animate-spin" />Creando…</> : <>Crear cuenta y entrar<ArrowRight /></>}</Button>
+        <Button type="submit" size="lg" disabled={isSubmitting || !isValid || isValidating} className="mt-1">{isSubmitting ? <><Loader2 className="animate-spin" />Creando…</> : <>Crear cuenta y entrar<ArrowRight /></>}</Button>
       </div>
       <p className="mt-4 text-xs text-pizarra">{modo === 'api' ? 'Tu contraseña se guarda cifrada (BCrypt).' : 'Modo local: la cuenta se guarda sólo en este navegador.'}</p>
     </form>

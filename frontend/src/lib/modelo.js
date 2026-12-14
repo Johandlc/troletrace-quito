@@ -104,7 +104,7 @@ export function datosBase(datos) {
     kmDesdeLabrador: kmEnLinea(datos.lineaSur, p[3], p[4]), capacidad: p[7], sector: p[5], conexiones: p[6] || null, activa: true,
   }))
   const idDe = (c) => paradas.find((p) => p.codigo === c).id
-  const rutas = datos.rutas.map((r, i) => ({ id: i + 1, codigo: r[0], nombre: r[1], descripcion: r[2], paradaOrigenId: idDe(r[3]), paradaDestinoId: idDe(r[4]), color: r[5], frecuenciaMin: r[6], horaInicio: r[7] + ':00', horaFin: r[8] + ':00', velocidadKmh: 25, activa: true }))
+  const rutas = datos.rutas.map((r, i) => ({ id: i + 1, codigo: r[0], nombre: r[1], descripcion: r[2], paradaOrigenId: idDe(r[3]), paradaDestinoId: idDe(r[4]), color: r[5], frecuenciaMin: r[6], horaInicio: r[7] + ':00', horaFin: r[8] + ':00', velocidadKmh: 25, tarifa: 0.35, activa: true }))
   const modelos = ['Yutong ZK6180 eléctrico', 'BYD K11 eléctrico', 'Higer KLQ6180 eléctrico']
   const unidades = Array.from({ length: 46 }, (_, k) => {
     const n = k + 1

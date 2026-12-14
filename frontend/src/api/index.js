@@ -1,6 +1,6 @@
 // Fachada de datos: usa el backend Spring Boot (REST + SOAP) si responde; si no, el modo local.
 // Las vistas sólo conocen esta fachada (separación tipo MVC: vista → api → backend/local).
-import { http, soap, detectarBackend } from './http'
+import { http, token, detectarBackend } from './http'
 import { localApi } from './local'
 
 const RUTAS = { paradas: 'paradas', rutas: 'rutas', unidades: 'unidades', afluencias: 'afluencias', alertas: 'alertas', clima: 'clima', simulaciones: 'simulaciones', actividad: 'auditoria/actividad', usuarios: 'usuarios', favoritas: 'favoritas', avisos: 'avisos', cargas: 'cargas' }
@@ -23,10 +23,26 @@ export const api = {
   get remoto() { return this.modo === 'api' },
 
   // ---- sesión (sólo modo API)
-  login: (username, password) => http.post('/auth/login', { username, password }),
-  logout: () => http.post('/auth/logout'),
-  sesion: () => http.get('/auth/me'),
-  registro: (datos) => http.post('/auth/registro', datos),
+  /** Login: guarda el JWT y devuelve los datos de la cuenta. */
+  async login(username, password) {
+    const r = await http.post('/auth/login', { username, password })
+    token.guardar(r.token)
+    return r.sesion
+  },
+  async logout() { try { await http.post('/auth/logout') } finally { token.borrar() } },
+  /** Sesión guardada: si hay token, se pide /auth/me (si venció, 401 y se borra). */
+  sesion() { return token.leer() ? http.get('/auth/me') : Promise.resolve(null) },
+  async registro(datos) {
+    const r = await http.post('/auth/registro', datos)
+    token.guardar(r.token)
+    return r.sesion
+  },
+  /** Validación asíncrona del registro: ¿está libre este nombre de usuario? */
+  async usuarioDisponible(username) {
+    if (!this.remoto) return !localApi.existeUsuario?.(username)
+    const r = await http.get(`/auth/disponible?${qs({ username })}`)
+    return r.disponible
+  },
 
   // ---- lo "mío": favoritas y avisos de la cuenta (PostgreSQL; en modo local, este navegador)
   favoritas() { return this.remoto ? http.get('/favoritas/mias') : Promise.resolve(localApi.favoritas()) },
@@ -48,8 +64,11 @@ export const api = {
   pruebasEstres() { return this.remoto ? http.get('/pruebas-estres') : Promise.resolve(localApi.pruebasEstres()) },
   eliminarPruebaEstres(id) { return this.remoto ? http.del(`/pruebas-estres/${id}`) : Promise.resolve().then(() => localApi.eliminarPruebaEstres(id)) },
 
+  // ---- abordajes: la operación transaccional (unidad + afluencia + abordaje en una sola transacción)
+  registrarAbordaje(d) { return this.remoto ? http.post('/abordajes', d) : Promise.resolve().then(() => localApi.registrarAbordaje(d)) },
+  abordajes(unidadId, pagina = 0, tamano = 10) { return this.remoto ? http.get(`/abordajes?${qs({ unidadId, pagina, tamano })}`) : Promise.resolve(localApi.abordajes(unidadId, pagina, tamano)) },
+
   // ---- cargas SOAP masivas (ADMIN): 2 000, 5 000, 10 000 o 100 000 registros
-  simularCargaSoap(cantidad, porcentajeErrores) { return this.remoto ? http.post('/cargas/simular-soap', { cantidad, porcentajeErrores }) : Promise.resolve().then(() => localApi.simularCargaSoap(cantidad, porcentajeErrores)) },
   cargas() { return this.remoto ? http.get('/cargas') : Promise.resolve(localApi.cargas()) },
   carga(id) { return this.remoto ? http.get(`/cargas/${id}`) : Promise.resolve().then(() => localApi.carga(id)) },
   erroresCarga(id, codigo, pagina = 0, tamano = 50) { return this.remoto ? http.get(`/cargas/${id}/errores?${qs({ codigo, pagina, tamano })}`) : Promise.resolve(localApi.erroresCarga(id, codigo, pagina, tamano)) },
@@ -63,7 +82,8 @@ export const api = {
     if (!this.remoto) return localApi.escuchar(alCambiar, alEstado)
     let fuente; let cerrado = false; let reintento
     const abrir = () => {
-      fuente = new EventSource('/api/v1/eventos', { withCredentials: true })
+      // EventSource no envía cabeceras: el token va en la URL sólo para este flujo de avisos
+      fuente = new EventSource(`/api/v1/eventos?token=${encodeURIComponent(token.leer() ?? '')}`)
       fuente.addEventListener('hola', () => alEstado?.('vivo'))
       fuente.addEventListener('datos', (e) => { try { alCambiar(JSON.parse(e.data)) } catch { alCambiar({}) } })
       fuente.onerror = () => {
@@ -100,11 +120,7 @@ export const api = {
   ejecutarSimulacion(b) { return this.remoto ? http.post('/simulaciones/ejecutar', b) : Promise.resolve(localApi.ejecutarSimulacion(b)) },
   serie(id, paso = 15) { return this.remoto ? http.get(`/simulaciones/${id}/serie?paso=${paso}`) : Promise.resolve(localApi.serie(id, paso)) },
 
-  // ---- integraciones: REST externas y SOAP
+  // ---- integraciones REST externas (el SOAP lo usa sólo el simulador del sistema externo, otra aplicación)
   sincronizarClima() { return this.remoto ? http.post('/integracion/externa/clima/sincronizar') : localApi.sincronizarClima() },
   sincronizarSensores() { return this.remoto ? http.post('/integracion/externa/sensores/sincronizar') : Promise.resolve(localApi.sincronizarSensores()) },
-  soap(xml, accion) {
-    if (!this.remoto) return Promise.reject(new Error('El servicio SOAP vive en el backend: arranca Spring Boot (./mvnw spring-boot:run) para usarlo.'))
-    return soap(xml, accion)
-  },
 }

@@ -1,12 +1,12 @@
 // MODO LOCAL: si el backend Spring Boot no está corriendo, la app funciona igual con los mismos datos
 // (35 paradas, 4 rutas, 46 unidades) y una simulación de 10 000 registros generada en el navegador con
 // el mismo modelo que el backend (lib/modelo.js). Los cambios viven sólo en memoria hasta recargar.
-import { CANTIDADES, generador, validar } from '../lib/cargaSoap'
+import { CUENTAS_LOCALES } from '../lib/roles'
 import { CANTIDADES_ESTRES, validarLectura } from '../lib/estres'
 import datos from '../../../database/datos/paradas-trolebus.json'
 import { datosBase, simular, estadoCorredor, recomendar, minutoQuito, aleatorio, personasEn, sentidoDe, INICIO_SERVICIO, FIN_SERVICIO } from '../lib/modelo'
 
-const db = { paradas: [], rutas: [], unidades: [], afluencias: [], alertas: [], clima: [], simulaciones: [], actividad: [], favoritas: [], avisos: [], cargas: [], cargaErrores: [], pruebas: [] }
+const db = { paradas: [], rutas: [], unidades: [], afluencias: [], alertas: [], clima: [], simulaciones: [], actividad: [], favoritas: [], avisos: [], cargas: [], cargaErrores: [], pruebas: [], abordajes: [] }
 let secuencia = 100000
 const ahora = () => Date.now()
 const registrar = (texto, tono = 'neutral') => db.actividad.unshift({ id: 'A-' + (secuencia++).toString(36), fecha: ahora(), texto, tono, usuario: 'local' })
@@ -141,99 +141,36 @@ export const localApi = {
     return [...lista]
   },
   // ---------------------------------------------------------------- cargas SOAP simuladas (modo local)
-  simularCargaSoap(cantidad, porcentajeErrores = 5) {
-    if (!CANTIDADES.includes(cantidad)) throw new Error('La cantidad debe ser 2000, 5000, 10000 o 100000')
-    if (db.cargas.some((c) => c.estado === 'EN_PROCESO')) throw new Error('Ya hay una carga en proceso; espera a que termine')
-    const c = { id: db.cargas.reduce((m, x) => Math.max(m, x.id), 0) + 1, tipo: 'SOAP_SIMULADO', solicitados: cantidad, procesados: 0, guardados: 0, rechazados: 0, porcentajeErrores, estado: 'EN_PROCESO', mensaje: null, iniciadoEn: ahora(), terminadoEn: null, duracionMs: null }
-    db.cargas.unshift(c)
-    const porCodigo = new Map(db.paradas.map((p) => [p.codigo.toUpperCase(), p]))
-    const siguiente = generador(db.paradas.filter((p) => p.activa), porcentajeErrores, c.id * 7919 + cantidad)
-    const vistos = new Set()
-    const t0 = performance.now()
-    const lote = () => { // 1 000 registros por "sobre", como el backend
-      try {
-        const hasta = Math.min(cantidad, c.procesados + 1000)
-        for (let fila = c.procesados + 1; fila <= hasta; fila++) {
-          const reg = siguiente()
-          const error = validar(reg, porCodigo, vistos)
-          if (error) {
-            db.cargaErrores.push({ id: secuencia++, cargaId: c.id, fila, codigoParada: reg.codigoParada, paradaId: porCodigo.get((reg.codigoParada || '').toUpperCase())?.id ?? null, ...error, creadoEn: ahora() })
-            c.rechazados++
-          } else {
-            const p = porCodigo.get(reg.codigoParada.toUpperCase())
-            db.afluencias.push({ id: secuencia++, paradaId: p.id, registradoEn: reg.fecha, minuto: minutoDe(reg.fecha), personasEspera: reg.personas, ingresos: 0, salidas: 0, sentido: reg.sentido, fuente: 'SOAP', cargaId: c.id, creadoEn: ahora() })
-            c.guardados++
-          }
-          c.procesados = fila
-        }
-        if (c.procesados < cantidad) return setTimeout(lote, 0)
-        c.estado = c.rechazados ? 'CON_ERRORES' : 'COMPLETADA'
-        c.mensaje = `${c.guardados} registros guardados y ${c.rechazados} rechazados`
-      } catch (e) {
-        c.estado = 'FALLIDA'
-        c.mensaje = `La carga se detuvo: ${e.message}. Se guardaron ${c.guardados} de ${cantidad} registros.`
-      }
-      c.terminadoEn = ahora(); c.duracionMs = Math.round(performance.now() - t0)
-      registrar(`Carga SOAP #${c.id}: ${c.mensaje}`, c.estado === 'FALLIDA' ? 'danger' : 'ext')
-      avisar({ tipo: 'carga', registros: c.guardados, fuente: 'SOAP' })
-    }
-    setTimeout(lote, 0)
-    return { ...c }
-  },
-  // ---------------------------------------------------------------- prueba de estrés (modo local: sin red, mide el navegador)
-  iniciarEstres(cantidad, concurrencia) {
-    if (!CANTIDADES_ESTRES.includes(cantidad)) throw new Error('La prueba de estrés admite 2 000, 5 000 o 10 000 lecturas')
-    if (db.pruebas.some((x) => x.estado === 'EN_PROCESO')) throw new Error('Ya hay una prueba de estrés en curso; espera a que termine')
-    const id = Math.max(0, ...db.pruebas.map((x) => x.id), ...db.cargas.map((x) => x.id)) + 1
-    const pr = { id, solicitados: cantidad, guardados: 0, rechazados: 0, estado: 'EN_PROCESO', mensaje: null, iniciadoEn: ahora(), terminadoEn: null, concurrencia, rechazosPorCodigo: {}, _vistos: new Set() }
-    db.pruebas.unshift(pr)
-    registrar(`Prueba de estrés #${id} iniciada: ${cantidad} lecturas, ${concurrencia} a la vez`, 'int')
-    return publico(pr)
-  },
-  registrarEstres(id, l) {
-    const pr = db.pruebas.find((x) => x.id === id)
-    if (!pr || pr.estado !== 'EN_PROCESO') throw Object.assign(new Error(`La prueba #${id} ya terminó`), { status: 422 })
-    const p = db.paradas.find((x) => x.id === l.paradaId)
-    let m = validarLectura(l, p)
-    const clave = `${l.paradaId}|${Math.floor(l.registradoEn / 300000)}`
-    if (!m && pr._vistos.has(clave)) m = { codigo: 'DUPLICADO', mensaje: `Ya llegó una lectura de ${p.nombre} para ese intervalo` }
-    if (m) {
-      pr.rechazados++
-      pr.rechazosPorCodigo[m.codigo] = (pr.rechazosPorCodigo[m.codigo] ?? 0) + 1
-      throw Object.assign(new Error(m.mensaje), { status: 422, data: { codigo: m.codigo } })
-    }
-    pr._vistos.add(clave)
-    const a = { id: secuencia++, paradaId: p.id, registradoEn: l.registradoEn, minuto: minutoDe(l.registradoEn), personasEspera: l.personasEspera, ingresos: l.ingresos, salidas: l.salidas, sentido: l.sentido, fuente: 'MODELO', cargaId: id, creadoEn: ahora() }
+  // ---------------------------------------------------------------- abordaje (modo local: misma regla que el backend)
+  registrarAbordaje(d) {
+    const u = db.unidades.find((x) => x.id === d.unidadId)
+    const p = db.paradas.find((x) => x.id === d.paradaId)
+    const conflicto = (m) => Object.assign(new Error(m), { status: 409 })
+    if (!u) throw Object.assign(new Error(`No existe la unidad ${d.unidadId}`), { status: 404 })
+    if (!p) throw Object.assign(new Error(`No existe la parada ${d.paradaId}`), { status: 404 })
+    if (u.estado !== 'OPERATIVA') throw conflicto(`La unidad ${u.codigo} está ${u.estado.toLowerCase().replace('_', ' ')}: no puede recoger pasajeros`)
+    if (d.bajan > u.ocupacion) throw conflicto(`En la unidad ${u.codigo} van ${u.ocupacion} personas: no pueden bajar ${d.bajan}`)
+    const despues = u.ocupacion - d.bajan + d.suben
+    if (despues > u.capacidad) throw conflicto(`La unidad ${u.codigo} no tiene cupo: lleva ${u.ocupacion} de ${u.capacidad} y sólo caben ${u.capacidad - u.ocupacion + d.bajan} más`)
+    const ruta = db.rutas.find((r) => r.id === u.rutaId)
+    const antes = u.ocupacion
+    u.ocupacion = despues; u.paradaActualId = p.id
+    const a = { id: secuencia++, paradaId: p.id, registradoEn: ahora(), minuto: minutoDe(ahora()), personasEspera: d.quedanEsperando, ingresos: d.suben, salidas: d.bajan, sentido: d.sentido, fuente: 'MANUAL', creadoEn: ahora() }
     db.afluencias.push(a)
-    pr.guardados++
-    return { id: a.id }
+    const ab = { id: db.abordajes.length + 1, unidadId: u.id, unidad: u.codigo, paradaId: p.id, parada: p.nombre, afluenciaId: a.id, suben: d.suben, bajan: d.bajan, quedanEsperando: d.quedanEsperando, ocupacionAntes: antes, ocupacionDespues: despues, capacidadUnidad: u.capacidad, tarifaCobrada: Math.round(d.suben * (ruta?.tarifa ?? 0.35) * 100) / 100, sentido: d.sentido, alertaAbierta: d.quedanEsperando >= p.capacidad, registradoEn: ahora() }
+    db.abordajes.unshift(ab)
+    registrar(`Abordaje #${ab.id}: ${u.codigo} en ${p.nombre} (+${d.suben} / −${d.bajan})`, 'int')
+    avisar({ tipo: 'afluencia', registros: 1, fuente: 'MANUAL' })
+    return { ...ab }
   },
-  finalizarEstres(id, m) {
-    const pr = db.pruebas.find((x) => x.id === id)
-    if (!pr) throw new Error(`No existe la prueba #${id}`)
-    if (pr.estado !== 'EN_PROCESO') return publico(pr)
-    const guardadas = db.afluencias.filter((a) => a.cargaId === id)
-    Object.assign(pr, m, {
-      verificadosBd: guardadas.length,
-      diasCubiertos: new Set(guardadas.map((a) => Math.floor((a.registradoEn - 5 * 3600000) / 86400000))).size,
-      paradasCubiertas: new Set(guardadas.map((a) => a.paradaId)).size,
-      peticionesPorSeg: m.duracionMs > 0 ? Math.round((m.peticionesOk * 100000) / m.duracionMs) / 100 : null,
-      estado: guardadas.length === pr.solicitados && !pr.rechazados ? 'COMPLETADA' : guardadas.length ? 'CON_ERRORES' : 'FALLIDA',
-      terminadoEn: ahora(),
-    })
-    pr.erroresHttp = Object.entries(m.erroresHttp ?? {}).map(([k, v]) => `${k}: ${v}`).join(', ') || null
-    pr.mensaje = `${m.cancelada ? 'Detenida a mitad de camino. ' : ''}${guardadas.length} de ${pr.solicitados} lecturas guardadas y verificadas (modo local, en la memoria del navegador)`
-    registrar(`Prueba de estrés #${id}: ${pr.mensaje}`, pr.estado === 'COMPLETADA' ? 'ok' : 'warn')
-    avisar({ tipo: 'carga', registros: guardadas.length, fuente: 'MODELO' })
-    return publico(pr)
+  abordajes(unidadId, pagina = 0, tamano = 10) {
+    const l = db.abordajes.filter((x) => !unidadId || x.unidadId === unidadId)
+    return { contenido: l.slice(pagina * tamano, (pagina + 1) * tamano), total: l.length, pagina, tamano }
   },
-  pruebasEstres: () => db.pruebas.map(publico),
-  eliminarPruebaEstres(id) {
-    const pr = db.pruebas.find((x) => x.id === id)
-    if (pr?.estado === 'EN_PROCESO') throw new Error('La prueba sigue en curso; espera a que termine o detenla')
-    db.pruebas = db.pruebas.filter((x) => x.id !== id)
-    db.afluencias = db.afluencias.filter((a) => a.cargaId !== id)
-    avisar({ tipo: 'carga', registros: 0 })
+  existeUsuario(username) {
+    let extra = []
+    try { extra = JSON.parse(localStorage.getItem('troletrace.local.cuentas') ?? '[]') } catch { /* nada */ }
+    return [...CUENTAS_LOCALES, ...extra].some((c) => c.username === String(username).trim().toLowerCase())
   },
   cargas: () => db.cargas.map((c) => ({ ...c })),
   carga(id) {
