@@ -2,6 +2,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'motion/react'
 import { NumberInput, TextInput } from '@mantine/core'
+import { Controller, useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
 import { Play, Pause, FlaskConical, CloudRain } from 'lucide-react'
 import { useStore } from '@/store'
 import { api } from '@/api'
@@ -13,12 +16,20 @@ import { CurvaDia, agruparPorSector } from '@/components/charts/CurvaDia'
 import { colorPct } from '@/lib/colores'
 import { hhmm } from '@/lib/modelo'
 
+const esquemaSimulacion = z.object({
+  cantidad: z.number({ error: 'Escribe un número' }).int('Entero').min(100, 'Mínimo 100').max(200000, 'Máximo 200 000'),
+  semilla: z.number({ error: 'Escribe un número' }).int('Entero').min(1, 'Mínimo 1'),
+  nombre: z.string().trim().max(100, 'Máximo 100 caracteres'),
+  lluvia: z.boolean(),
+})
+
 export default function Simulacion() {
   const { paradas, avisar, refrescar, puedeEditar, version } = useStore()
-  const [cantidad, setCantidad] = useState(10000)
-  const [semilla, setSemilla] = useState(20261202)
-  const [lluvia, setLluvia] = useState(false)
-  const [nombre, setNombre] = useState('')
+  // formulario reactivo (React Hook Form + Zod)
+  const { control, handleSubmit, watch, formState: { errors, isValid } } = useForm({
+    resolver: zodResolver(esquemaSimulacion), mode: 'onChange', defaultValues: { cantidad: 10000, semilla: 20261202, lluvia: false, nombre: '' },
+  })
+  const cantidad = Number(watch('cantidad')) || 0
   const [corriendo, setCorriendo] = useState(false)
   const [resultado, setResultado] = useState(null)
   const [simId, setSimId] = useState(null)
@@ -44,10 +55,10 @@ export default function Simulacion() {
     return () => clearInterval(id)
   }, [jugando, minutos.length])
 
-  const ejecutar = async () => {
+  const ejecutar = async ({ cantidad, semilla, lluvia, nombre }) => {
     setCorriendo(true)
     try {
-      const r = await api.ejecutarSimulacion({ cantidad, semilla, factorLluvia: lluvia ? 1.2 : 1, nombre: nombre || null, reemplazarAnteriores: true })
+      const r = await api.ejecutarSimulacion({ cantidad, semilla, factorLluvia: lluvia ? 1.2 : 1, nombre: nombre.trim() || null, reemplazarAnteriores: true })
       setResultado(r)
       setSimId(r.simulacion.id)
       avisar(`Simulación completada: ${r.simulacion.registrosGenerados.toLocaleString('es-EC')} registros guardados`)
@@ -68,15 +79,23 @@ export default function Simulacion() {
       <div className="mt-6 grid gap-6 lg:grid-cols-[340px_1fr]">
         <Card>
           <CardHeader><CardTitle>Parámetros</CardTitle></CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <NumberInput label="Registros a generar" value={cantidad} onChange={(v) => setCantidad(Number(v) || 10000)} min={100} max={200000} step={1000} thousandSeparator="." decimalSeparator="," />
-            <NumberInput label="Semilla (misma semilla, mismos datos)" value={semilla} onChange={(v) => setSemilla(Number(v) || 1)} />
-            <TextInput label="Nombre (opcional)" value={nombre} onChange={(e) => setNombre(e.currentTarget.value)} placeholder="Ej.: Lunes con lluvia" />
+          <CardContent>
+           <form onSubmit={handleSubmit(ejecutar)} noValidate className="flex flex-col gap-4">
+            <Controller name="cantidad" control={control} render={({ field }) => (
+              <NumberInput label="Registros a generar" withAsterisk value={field.value} onChange={field.onChange} onBlur={field.onBlur} allowDecimal={false} step={1000} thousandSeparator="." decimalSeparator="," error={errors.cantidad?.message} />
+            )} />
+            <Controller name="semilla" control={control} render={({ field }) => (
+              <NumberInput label="Semilla (misma semilla, mismos datos)" withAsterisk value={field.value} onChange={field.onChange} onBlur={field.onBlur} allowDecimal={false} error={errors.semilla?.message} />
+            )} />
+            <Controller name="nombre" control={control} render={({ field }) => (
+              <TextInput label="Nombre (opcional)" placeholder="Ej.: Lunes con lluvia" {...field} error={errors.nombre?.message} />
+            )} />
             <label className="flex items-center justify-between gap-3 text-sm font-semibold text-tinta">
               <span className="flex items-center gap-2"><CloudRain className="size-4 text-quito-azul-500" />Día lluvioso (+20 % de espera)</span>
-              <Switch checked={lluvia} onCheckedChange={setLluvia} />
+              <Controller name="lluvia" control={control} render={({ field }) => <Switch checked={field.value} onCheckedChange={field.onChange} />} />
             </label>
-            <Button variant="rojo" size="lg" onClick={ejecutar} disabled={corriendo || !puedeEditar}><FlaskConical />{corriendo ? 'Generando…' : `Generar ${cantidad.toLocaleString('es-EC')} registros`}</Button>
+            <Button type="submit" variant="rojo" size="lg" disabled={corriendo || !puedeEditar || !isValid}><FlaskConical />{corriendo ? 'Generando…' : `Generar ${cantidad.toLocaleString('es-EC')} registros`}</Button>
+           </form>
             {!puedeEditar && <p className="text-xs text-pizarra">Sólo el administrador puede ejecutar simulaciones.</p>}
             <p className="text-xs text-pizarra">Reemplaza la simulación anterior. Los registros manuales, SOAP y de sensores se conservan.</p>
           </CardContent>

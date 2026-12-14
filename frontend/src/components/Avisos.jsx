@@ -3,6 +3,9 @@
 // el corredor cada vez que llegan datos nuevos y muestra una notificación del sistema.
 import { useEffect, useRef, useState } from 'react'
 import { Modal, Slider, Switch } from '@mantine/core'
+import { Controller, useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
 import { Bell, BellRing, Trash2 } from 'lucide-react'
 import { useStore } from '@/store'
 import { api } from '@/api'
@@ -26,46 +29,66 @@ async function notificar(titulo, cuerpo) {
   return null
 }
 
-/** Formulario para crear o editar un aviso de una parada. */
+/** Formulario reactivo (React Hook Form + Zod) para crear o editar un aviso de una parada. */
+const esquemaAviso = z.object({
+  umbral: z.number().int().min(10, 'Mínimo 10 %').max(90, 'Máximo 90 %'),
+  conFranja: z.boolean(),
+  desde: z.string(),
+  hasta: z.string(),
+}).superRefine((d, ctx) => {
+  if (!d.conFranja) return
+  const hora = /^([01]\d|2[0-3]):[0-5]\d$/
+  if (!hora.test(d.desde)) ctx.addIssue({ code: 'custom', path: ['desde'], message: 'Hora inválida' })
+  if (!hora.test(d.hasta)) ctx.addIssue({ code: 'custom', path: ['hasta'], message: 'Hora inválida' })
+  else if (d.hasta <= d.desde) ctx.addIssue({ code: 'custom', path: ['hasta'], message: 'Debe ser después de "desde"' }) // validación cruzada
+})
+
 export function AvisoModal({ abierto, onCerrar, parada, aviso }) {
   const { guardarAviso, avisar } = useStore()
-  const [umbral, setUmbral] = useState(40)
-  const [conFranja, setConFranja] = useState(true)
-  const [desde, setDesde] = useState('06:30')
-  const [hasta, setHasta] = useState('08:30')
+  const { control, handleSubmit, reset, watch, formState: { errors, isValid, isSubmitting } } = useForm({
+    resolver: zodResolver(esquemaAviso), mode: 'onChange', defaultValues: { umbral: 40, conFranja: true, desde: '06:30', hasta: '08:30' },
+  })
   useEffect(() => {
-    if (!abierto) return
-    setUmbral(aviso?.umbralPct ?? 40)
-    setConFranja(aviso ? !!aviso.horaDesde : true)
-    setDesde(aviso?.horaDesde ?? '06:30'); setHasta(aviso?.horaHasta ?? '08:30')
-  }, [abierto, aviso])
-  const guardar = async () => {
+    if (abierto) reset({ umbral: aviso?.umbralPct ?? 40, conFranja: aviso ? !!aviso.horaDesde : true, desde: aviso?.horaDesde ?? '06:30', hasta: aviso?.horaHasta ?? '08:30' })
+  }, [abierto, aviso, reset])
+  const conFranja = watch('conFranja')
+  const umbral = watch('umbral')
+  const guardar = async (d) => {
     const permiso = await pedirPermiso()
-    const ok = await guardarAviso({ id: aviso?.id, paradaId: parada.id, umbralPct: umbral, horaDesde: conFranja ? desde : '', horaHasta: conFranja ? hasta : '', activo: true })
+    const ok = await guardarAviso({ id: aviso?.id, paradaId: parada.id, umbralPct: d.umbral, horaDesde: d.conFranja ? d.desde : '', horaHasta: d.conFranja ? d.hasta : '', activo: true })
     if (!ok) return
     avisar(permiso === 'granted' ? `Te avisaremos cuando ${parada.nombre} esté holgada` : `Aviso guardado. Permite las notificaciones del navegador para recibirlo aunque estés en otra pestaña.`, 'info')
     onCerrar()
   }
+  const campoHora = (nombre, etiqueta) => (
+    <Controller name={nombre} control={control} render={({ field }) => (
+      <label className="text-sm font-semibold text-tinta">{etiqueta}
+        <input type="time" {...field} aria-invalid={!!errors[nombre]} className={`mt-1 block w-full rounded-lg border bg-transparent px-3 py-2 ${errors[nombre] ? 'border-quito-rojo' : 'border-linea'}`} />
+        {errors[nombre] && <span className="mt-1 block text-xs font-normal text-quito-rojo-600">{errors[nombre].message}</span>}
+      </label>
+    )} />
+  )
   return (
     <Modal opened={abierto} onClose={onCerrar} centered radius="lg" title={<span className="text-lg font-bold text-quito-azul">Avisarme de {parada?.nombre}</span>}>
-      <p className="text-sm text-pizarra">Te mandamos una notificación cuando la parada tenga menos gente que el límite que elijas.</p>
-      <div className="mt-5">
-        <div className="mb-2 flex justify-between text-sm font-semibold text-tinta"><span>Avisarme por debajo de</span><span className="tabular text-quito-azul">{umbral} % de ocupación</span></div>
-        <Slider value={umbral} onChange={setUmbral} min={10} max={90} step={5} label={(v) => `${v} %`} marks={[{ value: 40, label: 'Holgada' }, { value: 70, label: 'Llena' }]} />
-      </div>
-      <div className="mt-9">
-        <Switch checked={conFranja} onChange={(e) => setConFranja(e.currentTarget.checked)} label="Sólo en un horario" />
-        {conFranja && (
-          <div className="mt-3 grid grid-cols-2 gap-3">
-            <label className="text-sm font-semibold text-tinta">Desde<input type="time" value={desde} onChange={(e) => setDesde(e.target.value)} className="mt-1 block w-full rounded-lg border border-linea bg-transparent px-3 py-2" /></label>
-            <label className="text-sm font-semibold text-tinta">Hasta<input type="time" value={hasta} onChange={(e) => setHasta(e.target.value)} className="mt-1 block w-full rounded-lg border border-linea bg-transparent px-3 py-2" /></label>
-          </div>
-        )}
-      </div>
-      <div className="mt-6 flex justify-end gap-2">
-        <Button variant="outline" onClick={onCerrar}>Cancelar</Button>
-        <Button onClick={guardar} disabled={conFranja && desde >= hasta}><Bell />Guardar aviso</Button>
-      </div>
+      <form onSubmit={handleSubmit(guardar)} noValidate>
+        <p className="text-sm text-pizarra">Te mandamos una notificación cuando la parada tenga menos gente que el límite que elijas.</p>
+        <div className="mt-5">
+          <div className="mb-2 flex justify-between text-sm font-semibold text-tinta"><span>Avisarme por debajo de</span><span className="tabular text-quito-azul">{umbral} % de ocupación</span></div>
+          <Controller name="umbral" control={control} render={({ field }) => (
+            <Slider value={field.value} onChange={field.onChange} min={10} max={90} step={5} label={(v) => `${v} %`} marks={[{ value: 40, label: 'Holgada' }, { value: 70, label: 'Llena' }]} />
+          )} />
+        </div>
+        <div className="mt-9">
+          <Controller name="conFranja" control={control} render={({ field }) => (
+            <Switch checked={field.value} onChange={(e) => field.onChange(e.currentTarget.checked)} label="Sólo en un horario" />
+          )} />
+          {conFranja && <div className="mt-3 grid grid-cols-2 gap-3">{campoHora('desde', 'Desde')}{campoHora('hasta', 'Hasta')}</div>}
+        </div>
+        <div className="mt-6 flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onCerrar}>Cancelar</Button>
+          <Button type="submit" disabled={!isValid || isSubmitting}><Bell />Guardar aviso</Button>
+        </div>
+      </form>
     </Modal>
   )
 }

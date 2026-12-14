@@ -19,7 +19,7 @@ jobs:
     env:
       TROLETRACE_ADMIN_PASSWORD: Saturacion-${{ github.run_id }}
       TROLETRACE_SOAP_CLAVE: Contadores-${{ github.run_id }}
-      DC: docker compose -f docker-compose.prod.yml
+      DC: docker compose -f ${{ github.workspace }}/docker-compose.prod.yml
       URL: http://localhost:8080/ws/afluencia
     steps:
       - uses: actions/checkout@v4
@@ -35,12 +35,12 @@ jobs:
         run: |
           mkdir -p resultados
           cat > limpiar.sh <<'EOF'
-          docker compose -f docker-compose.prod.yml exec -T db psql -qAt -U troletrace -d troletrace -c "DELETE FROM carga_datos WHERE tipo = 'SOAP'" -c "VACUUM ANALYZE afluencia"
+          docker compose -f "$GITHUB_WORKSPACE/docker-compose.prod.yml" exec -T db psql -qAt -U troletrace -d troletrace -c "DELETE FROM carga_datos WHERE tipo = 'SOAP'" -c "VACUUM ANALYZE afluencia"
           EOF
           cat > conexiones.sh <<'EOF'
           # cada 0,2 s: conexiones de la app a PostgreSQL ocupadas (active) y abiertas; se guarda el máximo
           while true; do
-            docker compose -f docker-compose.prod.yml exec -T db psql -qAt -U troletrace -d troletrace -c \
+            docker compose -f "$GITHUB_WORKSPACE/docker-compose.prod.yml" exec -T db psql -qAt -U troletrace -d troletrace -c \
               "SELECT count(*) FILTER (WHERE state = 'active'), count(*) FROM pg_stat_activity WHERE datname = 'troletrace' AND pid <> pg_backend_pid() AND application_name NOT LIKE 'psql%'"
             sleep 0.2
           done

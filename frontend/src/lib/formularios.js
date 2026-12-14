@@ -29,12 +29,25 @@ export const aMinutos = (h) => { const [a, b] = String(h).split(':').map(Number)
 
 /** Debounce con promesa, para la validación asíncrona (se consulta al back cuando se deja de escribir). */
 export function conRetraso(fn, ms = 350) {
+  // Debounce para validaciones asíncronas: sólo consulta el valor final que quedó escrito.
+  // Las llamadas que esperan el mismo valor comparten la respuesta (y se guarda en caché), así el
+  // resultado no se pierde cuando RHF vuelve a validar todo el formulario al cambiar otro campo.
   let t
-  let pendiente
-  return (...args) => new Promise((resolve) => {
-    clearTimeout(t)
-    pendiente?.(undefined)
-    pendiente = resolve
-    t = setTimeout(async () => { try { resolve(await fn(...args)) } catch { resolve(undefined) } }, ms)
-  })
+  let esperando = []
+  const cache = new Map()
+  return (...args) => {
+    const clave = JSON.stringify(args)
+    if (cache.has(clave)) return Promise.resolve(cache.get(clave))
+    return new Promise((resolve) => {
+      clearTimeout(t)
+      esperando.push({ clave, resolve })
+      t = setTimeout(async () => {
+        const lote = esperando
+        esperando = []
+        let r
+        try { r = await fn(...args); cache.set(clave, r) } catch { r = undefined }
+        for (const e of lote) e.resolve(e.clave === clave ? r : undefined)
+      }, ms)
+    })
+  }
 }

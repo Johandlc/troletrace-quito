@@ -2,6 +2,9 @@
 // Cada conteo se guarda como afluencia con fuente MANUAL y alimenta el planificador y los tableros de inmediato.
 import { useEffect, useMemo, useState } from 'react'
 import { Select } from '@mantine/core'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
 import { motion, AnimatePresence } from 'motion/react'
 import { Minus, Plus, LocateFixed, Save, RotateCcw, History } from 'lucide-react'
 import { useStore } from '@/store'
@@ -15,10 +18,22 @@ const CLAVE = 'troletrace.conteo.parada'
 
 export default function Conteo() {
   const { paradas, avisar, refrescar } = useStore()
-  const [paradaId, setParadaId] = useState(() => Number(localStorage.getItem(CLAVE)) || paradas[0]?.id)
-  const [personas, setPersonas] = useState(0)
-  const [sentido, setSentido] = useState('SN')
-  const [guardando, setGuardando] = useState(false)
+  // formulario reactivo: React Hook Form + Zod (personas ≤ doble de la capacidad de la parada elegida)
+  const resolver = useMemo(() => zodResolver(z.object({
+    paradaId: z.number({ error: 'Elige la parada' }),
+    sentido: z.enum(['SN', 'NS']),
+    personas: z.number().int().min(0, 'No puede ser negativo'),
+  }).superRefine((d, ctx) => {
+    const p = paradas.find((x) => x.id === d.paradaId)
+    if (p && d.personas > p.capacidad * 2) ctx.addIssue({ code: 'custom', path: ['personas'], message: `Más del doble de la capacidad de ${p.nombre} (${p.capacidad})` })
+  })), [paradas])
+  const { setValue, watch, handleSubmit, formState: { errors, isValid, isSubmitting: guardando } } = useForm({
+    resolver, mode: 'onChange', defaultValues: { paradaId: Number(localStorage.getItem(CLAVE)) || paradas[0]?.id, personas: 0, sentido: 'SN' },
+  })
+  const { paradaId, personas, sentido } = watch()
+  const setParadaId = (v) => setValue('paradaId', v, { shouldValidate: true })
+  const setSentido = (v) => setValue('sentido', v, { shouldValidate: true })
+  const setPersonas = (f) => setValue('personas', typeof f === 'function' ? f(personas) : f, { shouldValidate: true })
   const [historial, setHistorial] = useState([])
   const parada = paradas.find((p) => p.id === paradaId)
   const pct = parada ? Math.round((personas / parada.capacidad) * 100) : 0
@@ -37,13 +52,12 @@ export default function Conteo() {
 
   const guardar = async () => {
     if (!parada) return
-    setGuardando(true)
     try {
       const r = await api.crear('afluencias', { paradaId, personasEspera: personas, sentido, fuente: 'MANUAL', registradoEn: Date.now() })
       setHistorial((h) => [{ id: r?.id ?? Date.now(), parada: parada.nombre, personas, pct, hora: new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }) }, ...h].slice(0, 12))
       avisar(`Conteo guardado: ${personas} personas en ${parada.nombre}`)
       refrescar()
-    } catch (e) { avisar(e.message, 'error') } finally { setGuardando(false) }
+    } catch (e) { avisar(e.message, 'error') }
   }
 
   return (
@@ -79,7 +93,8 @@ export default function Conteo() {
           {[5, 10, 25].map((n) => <button key={n} onClick={() => setPersonas((x) => x + n)} className="rounded-full border border-linea px-4 py-1.5 font-semibold text-tinta hover:bg-cielo/50">+{n}</button>)}
           <button onClick={() => setPersonas(0)} className="inline-flex items-center gap-1 rounded-full border border-linea px-4 py-1.5 font-semibold text-pizarra hover:bg-cielo/50"><RotateCcw className="size-4" />Reiniciar</button>
         </div>
-        <Button size="lg" variant="rojo" className="mt-6 w-full" onClick={guardar} disabled={guardando || !parada}><Save />{guardando ? 'Guardando…' : `Guardar conteo en ${parada?.nombre ?? ''}`}</Button>
+        {errors.personas && <p role="alert" className="mt-3 text-center text-sm text-quito-rojo-600">{errors.personas.message}</p>}
+        <Button size="lg" variant="rojo" className="mt-6 w-full" onClick={handleSubmit(guardar)} disabled={guardando || !parada || !isValid}><Save />{guardando ? 'Guardando…' : `Guardar conteo en ${parada?.nombre ?? ''}`}</Button>
       </Card>
 
       {!!historial.length && (

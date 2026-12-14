@@ -2,6 +2,9 @@
 // calculada en PostgreSQL y exportable a Excel (.xlsx) o PDF.
 import { useEffect, useMemo, useState } from 'react'
 import { Select } from '@mantine/core'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
 import { FileSpreadsheet, FileText, CalendarRange, Database } from 'lucide-react'
 import { useStore } from '@/store'
 import { api } from '@/api'
@@ -15,21 +18,31 @@ const RANGOS = [['Hoy', 0], ['7 días', 6], ['30 días', 29]]
 const FUENTES = [{ value: '', label: 'Todas las fuentes' }, { value: 'MANUAL', label: 'Conteo manual' }, { value: 'SOAP', label: 'SOAP' }, { value: 'API_EXTERNA', label: 'Sensores (API)' }, { value: 'SIMULACION', label: 'Simulación' }, { value: 'MODELO', label: 'Modelo de demanda (prueba de estrés)' }]
 const nombreFuente = (f) => FUENTES.find((x) => x.value === f)?.label ?? f
 
+const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida').refine((v) => !Number.isNaN(new Date(v).getTime()), 'Fecha imposible')
+const esquemaFiltro = z.object({ desde: fecha, hasta: fecha, fuente: z.string() })
+  .refine((d) => d.hasta >= d.desde, { path: ['hasta'], message: 'Debe ser igual o posterior a "desde"' })
+  .refine((d) => (new Date(d.hasta) - new Date(d.desde)) / 86400000 <= 370, { path: ['hasta'], message: 'El rango máximo es un año' })
+
 export default function Reportes() {
   const { avisar, version } = useStore()
-  const [desde, setDesde] = useState(haceDias(6))
-  const [hasta, setHasta] = useState(hoy())
-  const [fuente, setFuente] = useState('')
+  // filtros como formulario reactivo (React Hook Form + Zod) con validación cruzada del rango de fechas
+  const { register, setValue, watch, formState: { errors, isValid } } = useForm({
+    resolver: zodResolver(esquemaFiltro), mode: 'onChange', defaultValues: { desde: haceDias(6), hasta: hoy(), fuente: '' },
+  })
+  const { desde, hasta, fuente } = watch()
+  const setDesde = (v) => setValue('desde', v, { shouldValidate: true })
+  const setHasta = (v) => setValue('hasta', v, { shouldValidate: true })
+  const setFuente = (v) => setValue('fuente', v, { shouldValidate: true })
   const [rep, setRep] = useState(null)
   const [cargando, setCargando] = useState(false)
 
   useEffect(() => {
-    if (desde > hasta) return
+    if (!isValid) return
     let vivo = true
     setCargando(true)
     api.reporte(desde, hasta, fuente || undefined).then((r) => vivo && setRep(r)).catch((e) => vivo && avisar(e.message, 'error')).finally(() => vivo && setCargando(false))
     return () => { vivo = false }
-  }, [desde, hasta, fuente, version, avisar])
+  }, [desde, hasta, fuente, version, avisar, isValid])
 
   const maxHora = useMemo(() => Math.max(1, ...(rep?.porHora ?? []).map((h) => h.promedioPersonas)), [rep])
   const titulo = `Afluencia del Trolebús de Quito, ${desde} a ${hasta}${fuente ? ` (${nombreFuente(fuente)})` : ''}`
@@ -101,9 +114,11 @@ export default function Reportes() {
           ))}
         </div>
         <label className="text-sm font-semibold text-tinta"><span className="flex items-center gap-1"><CalendarRange className="size-4" />Desde</span>
-          <input type="date" value={desde} max={hasta} onChange={(e) => setDesde(e.target.value)} className="mt-1 block rounded-lg border border-linea bg-transparent px-3 py-1.5" /></label>
+          <input type="date" {...register('desde')} aria-invalid={!!errors.desde} className="mt-1 block rounded-lg border border-linea bg-transparent px-3 py-1.5" />
+          {errors.desde && <span className="mt-1 block text-xs font-normal text-quito-rojo-600">{errors.desde.message}</span>}</label>
         <label className="text-sm font-semibold text-tinta">Hasta
-          <input type="date" value={hasta} min={desde} onChange={(e) => setHasta(e.target.value)} className="mt-1 block rounded-lg border border-linea bg-transparent px-3 py-1.5" /></label>
+          <input type="date" {...register('hasta')} aria-invalid={!!errors.hasta} className="mt-1 block rounded-lg border border-linea bg-transparent px-3 py-1.5" />
+          {errors.hasta && <span className="mt-1 block text-xs font-normal text-quito-rojo-600">{errors.hasta.message}</span>}</label>
         <Select className="min-w-[200px]" label="Fuente" data={FUENTES} value={fuente} onChange={(v) => setFuente(v ?? '')} allowDeselect={false} />
       </Card>
 
