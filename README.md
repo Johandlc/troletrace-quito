@@ -11,38 +11,76 @@ package by feature · Flyway · Spring Security), reorganizada con **backend y f
 
 ```
 troletrace/
-├── backend/            API Spring Boot 4 (Java 21+): REST + SOAP + APIs externas → PostgreSQL
-├── frontend/           React 19 + Vite: shadcn/ui, MUI, Mantine, Motion, Visx, three.js
-├── database/           crear-base.sql · simulacion-10000.sql · consultas-utiles.sql · pgadmin/servers.json · datos/
-├── scripts/            generar-seed.mjs (V2 de Flyway) · generar-simulacion-sql.mjs (10 000 registros)
-├── docker-compose.yml  (opcional) PostgreSQL 16 + pgAdmin 4
+├── backend/            API Spring Boot 4 (Java 21+): REST con JWT + SOAP + APIs externas → PostgreSQL
+├── frontend/           Front principal: React 19 + Vite, React Hook Form + Zod, Mantine, shadcn/ui (puerto 5173)
+├── simulador-externo/  Sistema externo "ContaBus": otra app Vite (puerto 5174) que manda el CSV por SOAP en lotes
+├── datos-carga/        generar-csv.mjs · afluencia_10000.csv (válido) · afluencia_50000.csv (~2 % de errores)
+├── database/           crear-base.sql · semilla.sql (5+ filas por tabla) · consultas-utiles.sql · pgadmin/
+├── docs/               bd.sql · modelo-er.pdf/.png/.svg · insomnia-troletrace.json · informe-saturacion.md · guia-defensa.md
+├── scripts/            generar-bd-sql.sh · generar-modelo-er.py · generar-coleccion-insomnia.py · generar-seed.mjs
+├── carga/              k6: prueba de sobrecarga del ambiente de producción
+├── docker-compose.yml  (opcional) PostgreSQL 16 + pgAdmin 4 · docker-compose.prod.yml (producción)
 ├── Dockerfile          una sola imagen: Spring Boot sirve la API y el frontend compilado
-├── render.yaml         despliegue en Render (base + servicio web) con un clic
-└── .github/workflows/  CI: pruebas del backend contra PostgreSQL, pruebas del frontend y build de Docker
+└── .github/workflows/  CI · prueba de sobrecarga (k6) · prueba de saturación (sistema externo SOAP)
 ```
 
-## Ejecutar en tu Mac
+## Cómo levantar todo (base, back, front y sistema externo)
 
-Requisitos: **JDK 21 o superior** (tu JDK 25 sirve), **PostgreSQL** + **pgAdmin 4**, **Node 20+**. Maven viene en el wrapper (`./mvnw`).
+Requisitos: **JDK 21 o superior**, **PostgreSQL 16**, **Node 20+**. Maven viene en el wrapper (`./mvnw`).
 
-1. **Crear la base** (una vez). En pgAdmin 4: clic derecho sobre tu servidor PostgreSQL → *Query Tool* → abre
-   `database/crear-base.sql` → ▶. O en la terminal: `psql -U postgres -f database/crear-base.sql`
-2. **Conectar pgAdmin 4 a la base del proyecto**: *Register → Server…*
-   - General → Name: `TroleTrace`
-   - Connection → Host `localhost` · Port `5432` · Maintenance database `troletrace` · Username `troletrace` · Password `troletrace`
-   (o *Tools → Import/Export Servers* con `database/pgadmin/servers.json`).
-3. **Backend** (perfil `dev`: Flyway crea las tablas, carga paradas/rutas/unidades y genera la simulación de 10 000 registros):
-   ```bash
-   cd backend && ./mvnw spring-boot:run
-   ```
-   Variables opcionales: `DB_URL`, `DB_USER`, `DB_PASSWORD`, `TROLETRACE_ADMIN_PASSWORD`, `SENSORES_API_URL`.
-4. **Frontend** (otra terminal; el proxy de Vite manda `/api` y `/ws` al puerto 8080):
-   ```bash
-   cd frontend && npm install && npm run dev      # http://localhost:5173
-   ```
-5. **Pruebas del backend** (usan la base `troletrace_test`, que se limpia en cada corrida): `cd backend && ./mvnw test`
+### 1. Base de datos
 
-Cuentas de prueba (perfil dev y modo local): `admin / Admin123!` (Administrador) y `usuario / Usuario123!` (Usuario).
+Opción A, la base de la entrega desde cero (esquema + semilla de 5 o más filas por tabla):
+```bash
+psql -U postgres -c "CREATE ROLE troletrace LOGIN PASSWORD 'troletrace'" -c "CREATE DATABASE troletrace OWNER troletrace"
+psql -U troletrace -d troletrace -f docs/bd.sql
+```
+Opción B, dejar que el backend la cree: `psql -U postgres -f database/crear-base.sql` y Flyway aplica V1…V8 al arrancar.
+
+El modelo entidad-relación está en `docs/modelo-er.pdf` (generado del esquema real con `scripts/generar-modelo-er.py`).
+`docs/bd.sql` se regenera con `scripts/generar-bd-sql.sh`.
+
+### 2. Backend (puerto 8080)
+
+```bash
+cd backend && ./mvnw spring-boot:run        # perfil dev
+```
+
+| Variable de entorno | Para qué | Valor en dev si no se define |
+|---|---|---|
+| `DB_URL`, `DB_USER`, `DB_PASSWORD` | Conexión a PostgreSQL | `jdbc:postgresql://localhost:5432/troletrace`, `troletrace`, `troletrace` |
+| `TROLETRACE_JWT_SECRET` | Clave HMAC de los JWT (32+ caracteres) | Se genera una al azar en cada arranque |
+| `TROLETRACE_ADMIN_PASSWORD` | Clave del primer administrador (se crea si no hay ninguno) | `Admin123!` |
+| `TROLETRACE_SOAP_SISTEMA`, `TROLETRACE_SOAP_CLAVE` | Credencial del sistema externo SOAP | `EPMTPQ-CONTADORES`, `Contadores-Dev-2026` |
+| `CORS_ORIGINS` | Orígenes permitidos | `http://localhost:5173,http://localhost:5174` |
+
+Ninguna clave queda escrita en el código de producción: `docker-compose.prod.yml` y `render.yaml` las piden por entorno.
+
+### 3. Front principal (puerto 5173)
+
+```bash
+cd frontend && npm install && npm run dev   # http://localhost:5173 (Vite manda /api al 8080)
+```
+
+Cuentas: `admin / Admin123!` (Administrador) y `usuario / Usuario123!` (Usuario). La semilla de `docs/bd.sql`
+agrega 5 pasajeros más con la clave `Trole2026`.
+
+### 4. Sistema externo (puerto 5174)
+
+```bash
+cd simulador-externo && npm install && npm run dev   # http://localhost:5174
+```
+
+Es otra aplicación, con su propio puerto y su propia marca ("ContaBus"). Elige el CSV (`afluencia_10000.csv` o
+`afluencia_50000.csv`), el tamaño del lote y cuántos sistemas a la vez; parte el archivo, envía cada lote por SOAP
+a `/ws/afluencia` y muestra el avance lote por lote y el resumen final (insertados, duplicados y rechazados con su
+línea). También hay una versión de consola: `node cli/cargar.mjs --csv ../datos-carga/afluencia_10000.csv --lote 1000`.
+
+### 5. Pruebas
+
+- Backend: `cd backend && ./mvnw test` (usa la base `troletrace_test`).
+- Front: `cd frontend && npm test` · Simulador: `cd simulador-externo && npm test`.
+- Colección de Insomnia con REST y SOAP: `docs/insomnia-troletrace.json` (Application › Import).
 
 ### Roles
 
@@ -101,12 +139,15 @@ Swagger UI: http://localhost:8080/swagger-ui.html · WSDL: http://localhost:8080
 | `usuario` | Usuarios con BCrypt y roles ADMIN / USUARIO | `/api/v1/usuarios` | Administración › Usuarios |
 | `parada_favorita` | Paradas con ★ de cada usuario (máx. 8) | `/api/v1/favoritas` (ADMIN) · `/favoritas/mias` (cada usuario) | Inicio + Administración › Favoritas |
 | `aviso` | "Avísame bajo X %" por parada y franja horaria | `/api/v1/avisos` (ADMIN) · `/avisos/mios` (cada usuario) | Inicio + Administración › Avisos |
-| `carga_datos` | Cada carga SOAP: registros pedidos, procesados, guardados, rechazados, estado y mensaje | `/api/v1/cargas` (+ `POST /cargas/simular-soap`) | Integraciones › Cargas SOAP masivas + Administración |
-| `carga_error` | Cada registro rechazado: fila, parada, código y motivo | `/api/v1/cargas/{id}/errores` | Integraciones › Cargas SOAP masivas |
+| `carga_datos` | Cada carga SOAP: sistema que la envió, archivo, lotes, insertados, duplicados, rechazados, estado | `/api/v1/cargas` | Integraciones › Cargas recibidas + Administración |
+| `sistema_externo` | Sistemas autorizados a enviar por SOAP (clave en BCrypt) | — | — |
+| `abordaje` | Paso de una unidad por una parada: suben, bajan, pasaje cobrado (NUMERIC) | `/api/v1/abordajes` | Abordaje de unidades |
+| `carga_error` | Cada fila rechazada o duplicada: línea, parada, código y motivo | `/api/v1/cargas/{id}/errores` | Integraciones › Cargas recibidas |
 
 Cada CRUD expone `GET` (lista), `GET /{id}`, `POST`, `PUT /{id}`, `PATCH /{id}` y `DELETE /{id}`.
 Migraciones Flyway: `V1__esquema_trolebus.sql` (esquema), `V2__datos_base_trolebus.sql` (generada por `node scripts/generar-seed.mjs`),
-`V3__roles_admin_usuario.sql`, `V4__favoritas_avisos.sql` y `V5__cargas_y_relaciones.sql`.
+`V3` a `V7` (roles, favoritas y avisos, cargas, prueba de estrés) y `V8__rubrica_bd.sql` (IDENTITY, UNIQUE y CHECK de la
+rúbrica, `ruta.tarifa NUMERIC(10,2)`, tablas `abordaje` y `sistema_externo`, índices en todas las FK).
 
 ### Llaves foráneas (todas las tablas están conectadas)
 
@@ -130,7 +171,7 @@ backend/src/main/java/edu/uio/troletrace
 ├── TroleTraceApplication.java
 ├── config/          JpaConfig, OpenApiConfig, WebConfig (CORS), DatosDemoSeeder (simulación inicial)
 ├── shared/          exception (GlobalExceptionHandler), response (ApiResponse, Pagina), enums, model, util (Geo, Aleatorio)
-├── usuario/         login por sesión + CSRF, roles, CRUD de usuarios (igual que EcoTrace)
+├── usuario/         login con JWT (security/JwtService, JwtFiltro), roles, CRUD de usuarios
 ├── auditoria/       actividad (CRUD)
 ├── parada/ ruta/ unidad/ afluencia/ alerta/ clima/ simulacion/
 │                    controller → service (interfaz) → serviceImpl → repository · model · dto · mapper
@@ -151,50 +192,83 @@ backend/src/main/java/edu/uio/troletrace
 | `model` · `dto` · `mapper` | Entidad, contrato JSON y conversión | S |
 | `rules` | Fórmulas puras (sin Spring), probadas con JUnit | S |
 
-El frontend separa **vistas** (`pages/`), **estado** (`store.jsx`) y **acceso a datos** (`api/`: `http.js` REST/SOAP, `local.js` modo local).
+El frontend separa **vistas** (`pages/`), **estado** (`store.jsx`) y **acceso a datos** (`api/`: `http.js` REST con interceptor JWT, `local.js` modo local).
+
+## Cumplimiento de la rúbrica (LP2, Tarea 8.3)
+
+| Punto | Dónde está |
+|---|---|
+| BD en 3FN, IDENTITY, FK, UNIQUE, CHECK, NUMERIC(10,2), índices | `V8__rubrica_bd.sql`, `docs/bd.sql`, `docs/modelo-er.pdf` |
+| Usuarios con BCrypt y tabla de cargas (quién, cuándo, totales) | `usuario`, `carga_datos` (+ `sistema_externo`) |
+| 3+ CRUD, uno 1:N desde el front | Paradas, rutas, unidades (unidad → ruta y parada actual con select dependiente), avisos… |
+| Listado paginado en el servidor | `GET /api/v1/afluencias?pagina=&tamano=` con `X-Total-Count` |
+| Operación transaccional con commit/rollback (409) | `POST /api/v1/abordajes` → `JdbcAbordajeRepository` |
+| Controller → Service (interfaz) → Repository, DTO, ApiError | todos los paquetes del backend; `shared/response/ApiError.java` |
+| 201 + Location, 204, 400, 404, 409, 401, 403 | `Respuestas.java`, `GlobalExceptionHandler.java`, `JwtFiltro.java`, `SeguridadConfig.java` |
+| Validación en el front (RHF + Zod, asíncrona y cruzada) | `FormularioRegistro.jsx`, `Login.jsx`, `Abordaje.jsx`, `Avisos.jsx`, `Reportes.jsx` |
+| Validación en el back y en la BD | Bean Validation → 400 por campo; UNIQUE/CHECK → 409 |
+| SOAP: WSDL, EnviarLote, ConsultarCarga, credencial, Fault | `afluencia-trolebus.wsdl`, `AfluenciaSoapEndpoint.java`, `CredencialesSoap.java` |
+| Carga masiva por lotes, JDBC batch, ON CONFLICT | `AfluenciaServiceImpl.guardarLote` |
+| Generador y CSV de 10 000 y 50 000+ | `datos-carga/` |
+| Informe de saturación | `docs/informe-saturacion.md` (medido con `.github/workflows/saturacion.yml`) |
+| JWT, interceptor, guard y botones por rol | `JwtService.java`, `frontend/src/api/http.js`, `App.jsx` (`Protegida`) |
+
+La guía para responder las preguntas del Anexo A, con el archivo que hay que mostrar, está en `docs/guia-defensa.md`.
 
 ## REST y SOAP
 
-**REST interna** (`/api/v1`, respuestas `{ success, message, data }`):
-`GET /movilidad/estado?minuto=450&destinoId=1` · `GET /movilidad/recomendacion?origenId=28` · `GET /movilidad/mapa-calor` ·
-`POST /simulaciones/ejecutar {"cantidad":10000}` · `POST /integracion/externa/sensores/sincronizar` · `POST /integracion/externa/clima/sincronizar`.
-
-**APIs externas (REST)**:
-- [Open-Meteo](https://open-meteo.com/) — clima real de Quito, sin API key. La lluvia aumenta la espera (+15 %) y reduce la velocidad (−10 %).
-- **Proveedor de sensores de conteo (de prueba)** — `GET {SENSORES_API_URL}/conteos`. No existe una API pública con el
-  conteo de personas en las paradas del Trolebús, así que responde un **proveedor de prueba** dentro del backend
-  (`/simulador/sensores/v1`, "Contadores Andinos", ficticio). El cliente REST es real: para un proveedor de verdad basta
-  `SENSORES_API_URL=https://…` y `SENSORES_SIMULADOR=false`. La API externa real del proyecto es Open-Meteo.
-
-**SOAP 1.1 para introducir datos** — `POST /ws/afluencia` (contrato `backend/src/main/resources/wsdl/afluencia-trolebus.wsdl`).
-Valida el sobre contra el XSD del WSDL, guarda en `afluencia` con fuente `SOAP` y abre una alerta si la parada se satura.
-
+**REST interna** (`/api/v1`, JSON, `Authorization: Bearer <token>`). Login:
 ```bash
-curl -u admin:Admin123! -H 'Content-Type: text/xml' -H 'SOAPAction: "urn:troletrace:afluencia:v1/RegistrarAfluencia"' \
-  http://localhost:8080/ws/afluencia -d '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:t="urn:troletrace:afluencia:v1">
-  <soap:Body><t:RegistrarAfluenciaRequest><t:codigoParada>TR-28</t:codigoParada><t:personasEspera>240</t:personasEspera><t:sentido>SN</t:sentido></t:RegistrarAfluenciaRequest></soap:Body></soap:Envelope>'
+TOKEN=$(curl -s localhost:8080/api/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"Admin123!"}' | jq -r .data.token)
+curl -s localhost:8080/api/v1/afluencias?pagina=0\&tamano=20 -H "Authorization: Bearer $TOKEN" -D - | grep -i x-total-count
 ```
-La pantalla **Integraciones › Servicio SOAP** arma y envía estos sobres desde la web.
+Los errores llegan como `ApiError`: `{ timestamp, status, error, mensaje, ruta, campos, detalle }`.
 
-## Cargas SOAP masivas (2 000, 5 000, 10 000 y 100 000 registros)
+**APIs externas (REST)**: [Open-Meteo](https://open-meteo.com/) (clima real de Quito) y un proveedor de sensores de
+prueba (`SENSORES_API_URL`).
 
-**Integraciones › Cargas SOAP masivas** (o `POST /api/v1/cargas/simular-soap` con `{"cantidad":100000,"porcentajeErrores":5}`):
+**SOAP 1.1 para el sistema externo** — `POST /ws/afluencia`, contrato en `/ws/afluencia?wsdl`
+(`backend/src/main/resources/wsdl/afluencia-trolebus.wsdl`). Cada sobre lleva la credencial del sistema en la cabecera:
 
-1. Se crea la fila en `carga_datos` (estado `EN_PROCESO`) y la carga corre en segundo plano.
-2. Se generan lecturas de contadores con el mismo modelo de demanda y, a propósito, un % de registros malos
-   (parada inexistente, personas negativas o sobre 5 000, fecha futura o mal escrita, sentido inválido, lecturas repetidas).
-3. Se arman **sobres SOAP reales** `RegistrarAfluenciaLote` de 1 000 registros y cada registro se valida contra el WSDL y contra la base.
-4. Lo válido se inserta por lotes en `afluencia` (con `carga_id`); cada rechazo va a `carga_error` con su fila y su motivo.
-5. La pantalla consulta el avance cada 0,7 s y muestra procesados, **guardados**, **no guardados**, el motivo de cada rechazo
-   y, si algo falla, un recuadro rojo con el error y cuántos registros alcanzaron a guardarse (estado `FALLIDA`).
+```xml
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:t="urn:troletrace:afluencia:v1">
+  <soap:Header><t:Credencial><t:sistema>EPMTPQ-CONTADORES</t:sistema><t:clave>Contadores-Dev-2026</t:clave></t:Credencial></soap:Header>
+  <soap:Body>
+    <t:EnviarLoteRequest><t:archivo>contadores.csv</t:archivo><t:totalFilas>2</t:totalFilas><t:numeroLote>1</t:numeroLote><t:ultimo>true</t:ultimo>
+      <t:registros>
+        <t:registro linea="2"><t:codigoParada>TR-01</t:codigoParada><t:fechaHora>2026-11-23T07:00:00</t:fechaHora><t:personasEspera>85</t:personasEspera><t:sentido>SN</t:sentido></t:registro>
+        <t:registro linea="3"><t:codigoParada>TR-99</t:codigoParada><t:fechaHora>2026-11-23T07:00:00</t:fechaHora><t:personasEspera>40</t:personasEspera></t:registro>
+      </t:registros></t:EnviarLoteRequest>
+  </soap:Body>
+</soap:Envelope>
+```
 
-Otro sistema puede mandar sus propios lotes a `/ws/afluencia` con la operación `RegistrarAfluenciaLote` (hasta 1 000 `<t:registro>`);
-la respuesta trae `guardados`, `rechazados` y el detalle de hasta 100 rechazos.
+| Operación | Qué hace |
+|---|---|
+| `EnviarLote` | Abre la carga en el primer lote (o continúa la de `idCarga`), valida cada registro con las mismas reglas del REST y responde `insertados`, `duplicados` y `rechazados`, con la línea, el código y el motivo de cada fila con problema |
+| `ConsultarCarga` | Estado y totales de una carga, con sus errores por línea |
+| `RegistrarAfluencia`, `ConsultarParada` | Una lectura suelta y la consulta de una parada |
+
+SOAP Fault (`soap:Client`) cuando falta la credencial o es inválida, el sistema está inactivo, el lote está mal
+formado o la carga ya se cerró. Una fila mala no es Fault: se rechaza con su línea y el resto se guarda.
+
+## Carga masiva por lotes
+
+1. El sistema externo lee el CSV y lo parte en lotes del tamaño elegido (1 a 5 000 filas).
+2. Cada `EnviarLote` se procesa en **una transacción**: se valida fila por fila, las válidas entran con **JDBC batch**
+   (`INSERT … ON CONFLICT ON CONSTRAINT uq_afluencia_lectura DO NOTHING`) y lo que choca con la clave natural
+   (parada, fecha y hora, fuente) cuenta como duplicado.
+3. Duplicados y rechazos se guardan en `carga_error` con su **número de línea**; `carga_datos` lleva los totales,
+   el sistema que envió, el archivo, el tamaño de lote y cuántos lotes llegaron.
+4. El front principal los ve en **Integraciones › Cargas recibidas** (sólo REST, paginado en el servidor).
+
+`node datos-carga/generar-csv.mjs` vuelve a crear los dos CSV (semillas fijas: siempre salen iguales).
 
 ## Prueba de estrés con datos válidos (2 000, 5 000 y 10 000 lecturas)
 
 **Integraciones › Prueba de estrés** (sólo administrador). El navegador envía las lecturas **una por petición** y
-10, 25 o 50 a la vez por la API REST real (`POST /api/v1/pruebas-estres/{id}/registros`): sesión, CSRF, validación
+10, 25 o 50 a la vez por la API REST real (`POST /api/v1/pruebas-estres/{id}/registros`): JWT, validación
 y un `INSERT` en PostgreSQL por lectura, como un contador real. Al terminar, `PUT …/finalizar` cuenta con SQL lo que
 quedó en `afluencia` y lo compara con las respuestas que recibió el navegador.
 

@@ -1,0 +1,736 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_source": "troletrace.generador",
+  "resources": [
+    {
+      "_id": "wrk_troletrace",
+      "_type": "workspace",
+      "name": "TroleTrace CRM (LP2)",
+      "scope": "collection",
+      "description": "REST (JWT) y SOAP del proyecto TroleTrace. Corre primero «Login admin» y «Login usuario»."
+    },
+    {
+      "_id": "env_base",
+      "_type": "environment",
+      "parentId": "wrk_troletrace",
+      "name": "Base",
+      "data": {
+        "base_url": "http://localhost:8080",
+        "admin_user": "admin",
+        "admin_password": "Admin123!",
+        "usuario_user": "usuario",
+        "usuario_password": "Usuario123!",
+        "soap_sistema": "EPMTPQ-CONTADORES",
+        "soap_clave": "Contadores-Dev-2026",
+        "id_carga": "1"
+      }
+    },
+    {
+      "_id": "fld_1",
+      "_type": "request_group",
+      "parentId": "wrk_troletrace",
+      "name": "1. Seguridad (JWT)",
+      "description": "401 sin token o token alterado, 403 por rol.",
+      "metaSortKey": 1
+    },
+    {
+      "_id": "req_login_admin",
+      "_type": "request",
+      "parentId": "fld_1",
+      "name": "Login admin",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/v1/auth/login",
+      "description": "",
+      "metaSortKey": 1,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"username\": \"{{ _.admin_user }}\",\n  \"password\": \"{{ _.admin_password }}\"\n}"
+      },
+      "authentication": {}
+    },
+    {
+      "_id": "req_login_usuario",
+      "_type": "request",
+      "parentId": "fld_1",
+      "name": "Login usuario",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/v1/auth/login",
+      "description": "",
+      "metaSortKey": 2,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"username\": \"{{ _.usuario_user }}\",\n  \"password\": \"{{ _.usuario_password }}\"\n}"
+      },
+      "authentication": {}
+    },
+    {
+      "_id": "req_3",
+      "_type": "request",
+      "parentId": "fld_1",
+      "name": "Login con clave mala → 401",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/v1/auth/login",
+      "description": "",
+      "metaSortKey": 3,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"username\": \"admin\",\n  \"password\": \"equivocada\"\n}"
+      },
+      "authentication": {}
+    },
+    {
+      "_id": "req_4",
+      "_type": "request",
+      "parentId": "fld_1",
+      "name": "Mi sesión (GET /auth/me)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/auth/me",
+      "description": "",
+      "metaSortKey": 4,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_5",
+      "_type": "request",
+      "parentId": "fld_1",
+      "name": "Sin token → 401",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/paradas",
+      "description": "",
+      "metaSortKey": 5,
+      "headers": [],
+      "body": {},
+      "authentication": {}
+    },
+    {
+      "_id": "req_6",
+      "_type": "request",
+      "parentId": "fld_1",
+      "name": "Token alterado → 401",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/paradas",
+      "description": "",
+      "metaSortKey": 6,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZG1pbiIsInJvbCI6IkFETUlOIn0.firma-falsa"
+      }
+    },
+    {
+      "_id": "req_7",
+      "_type": "request",
+      "parentId": "fld_1",
+      "name": "Rol USUARIO en /usuarios → 403",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/usuarios",
+      "description": "",
+      "metaSortKey": 7,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_usuario', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_8",
+      "_type": "request",
+      "parentId": "fld_1",
+      "name": "¿Usuario disponible? (validación asíncrona)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/auth/disponible?username=admin",
+      "description": "",
+      "metaSortKey": 8,
+      "headers": [],
+      "body": {},
+      "authentication": {}
+    },
+    {
+      "_id": "fld_2",
+      "_type": "request_group",
+      "parentId": "wrk_troletrace",
+      "name": "2. Paradas (CRUD)",
+      "description": "201 + Location, 400 con errores por campo, 404, 204.",
+      "metaSortKey": 2
+    },
+    {
+      "_id": "req_9",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "Listar paradas",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/paradas",
+      "description": "",
+      "metaSortKey": 9,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_10",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "Ver parada 1",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/paradas/1",
+      "description": "",
+      "metaSortKey": 10,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_11",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "Ver parada que no existe → 404",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/paradas/99999",
+      "description": "",
+      "metaSortKey": 11,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_12",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "Crear parada → 201 + Location",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/v1/paradas",
+      "description": "",
+      "metaSortKey": 12,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"codigo\": \"TR-90\",\n  \"nombre\": \"Parada de prueba\",\n  \"tipo\": \"PARADA\",\n  \"orden\": 90,\n  \"latitud\": -0.2201,\n  \"longitud\": -78.5123,\n  \"kmDesdeLabrador\": 9.5,\n  \"capacidad\": 120,\n  \"sector\": \"CENTRO\",\n  \"activa\": true\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_13",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "Crear parada repetida → 409",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/v1/paradas",
+      "description": "",
+      "metaSortKey": 13,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"codigo\": \"TR-90\",\n  \"nombre\": \"Parada de prueba\",\n  \"tipo\": \"PARADA\",\n  \"orden\": 90,\n  \"latitud\": -0.2201,\n  \"longitud\": -78.5123,\n  \"kmDesdeLabrador\": 9.5,\n  \"capacidad\": 120,\n  \"sector\": \"CENTRO\",\n  \"activa\": true\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_14",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "Crear parada inválida → 400 (campos)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/v1/paradas",
+      "description": "",
+      "metaSortKey": 14,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"codigo\": \"\",\n  \"nombre\": \"X\",\n  \"tipo\": \"AVION\",\n  \"orden\": 0,\n  \"latitud\": 200,\n  \"longitud\": -78.5,\n  \"capacidad\": 0,\n  \"sector\": \"ESTE\"\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_15",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "Editar parada",
+      "method": "PUT",
+      "url": "{{ _.base_url }}/api/v1/paradas/1",
+      "description": "Copia el cuerpo de «Ver parada 1» y cambia la capacidad.",
+      "metaSortKey": 15,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_16",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "Borrar parada → 204",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/api/v1/paradas/36",
+      "description": "",
+      "metaSortKey": 16,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "fld_3",
+      "_type": "request_group",
+      "parentId": "wrk_troletrace",
+      "name": "3. Rutas y unidades (1:N)",
+      "description": "Una ruta tiene muchas unidades; la unidad elige su ruta y su parada actual (select dependiente).",
+      "metaSortKey": 3
+    },
+    {
+      "_id": "req_17",
+      "_type": "request",
+      "parentId": "fld_3",
+      "name": "Listar rutas",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/rutas",
+      "description": "",
+      "metaSortKey": 17,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_18",
+      "_type": "request",
+      "parentId": "fld_3",
+      "name": "Crear ruta con horario al revés → 400",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/v1/rutas",
+      "description": "",
+      "metaSortKey": 18,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"codigo\": \"X9\",\n  \"nombre\": \"Prueba\",\n  \"paradaOrigenId\": 1,\n  \"paradaDestinoId\": 35,\n  \"frecuenciaMin\": 5,\n  \"velocidadKmh\": 18,\n  \"horaInicio\": \"22:00\",\n  \"horaFin\": \"06:00\",\n  \"tarifa\": 0.35,\n  \"activa\": true\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_19",
+      "_type": "request",
+      "parentId": "fld_3",
+      "name": "Listar unidades",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/unidades",
+      "description": "",
+      "metaSortKey": 19,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_20",
+      "_type": "request",
+      "parentId": "fld_3",
+      "name": "Crear unidad con ocupación > capacidad → 400",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/v1/unidades",
+      "description": "",
+      "metaSortKey": 20,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"codigo\": \"TB-999\",\n  \"rutaId\": 1,\n  \"capacidad\": 180,\n  \"ocupacion\": 250,\n  \"estado\": \"OPERATIVA\",\n  \"paradaActualId\": 1\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "fld_4",
+      "_type": "request_group",
+      "parentId": "wrk_troletrace",
+      "name": "4. Afluencia (paginada en el servidor)",
+      "description": "",
+      "metaSortKey": 4
+    },
+    {
+      "_id": "req_21",
+      "_type": "request",
+      "parentId": "fld_4",
+      "name": "Página 0, 20 filas",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/afluencias?pagina=0&tamano=20",
+      "description": "Total en la cabecera X-Total-Count.",
+      "metaSortKey": 21,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_22",
+      "_type": "request",
+      "parentId": "fld_4",
+      "name": "Filtrar por parada y fuente SOAP",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/afluencias?paradaId=28&fuente=SOAP&pagina=0&tamano=20",
+      "description": "",
+      "metaSortKey": 22,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "fld_5",
+      "_type": "request_group",
+      "parentId": "wrk_troletrace",
+      "name": "5. Abordaje (transacción JDBC)",
+      "description": "Todo o nada: ocupación de la unidad + afluencia + abordaje + alerta. Si algo falla, rollback y 409.",
+      "metaSortKey": 5
+    },
+    {
+      "_id": "req_23",
+      "_type": "request",
+      "parentId": "fld_5",
+      "name": "Registrar abordaje → 201",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/v1/abordajes",
+      "description": "",
+      "metaSortKey": 23,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"unidadId\": 1,\n  \"paradaId\": 5,\n  \"suben\": 20,\n  \"bajan\": 5,\n  \"quedanEsperando\": 12,\n  \"sentido\": \"SN\"\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_24",
+      "_type": "request",
+      "parentId": "fld_5",
+      "name": "Abordaje que excede la capacidad → 409 (rollback)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/v1/abordajes",
+      "description": "",
+      "metaSortKey": 24,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"unidadId\": 1,\n  \"paradaId\": 5,\n  \"suben\": 300,\n  \"bajan\": 0,\n  \"quedanEsperando\": 0,\n  \"sentido\": \"SN\"\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_25",
+      "_type": "request",
+      "parentId": "fld_5",
+      "name": "Abordaje sin movimiento → 400 (validación cruzada)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/v1/abordajes",
+      "description": "",
+      "metaSortKey": 25,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"unidadId\": 1,\n  \"paradaId\": 5,\n  \"suben\": 0,\n  \"bajan\": 0,\n  \"quedanEsperando\": 3,\n  \"sentido\": \"SN\"\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_26",
+      "_type": "request",
+      "parentId": "fld_5",
+      "name": "Listar abordajes",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/abordajes?pagina=0&tamano=20",
+      "description": "",
+      "metaSortKey": 26,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "fld_6",
+      "_type": "request_group",
+      "parentId": "wrk_troletrace",
+      "name": "6. Cargas recibidas (REST)",
+      "description": "Lo que el sistema externo mandó por SOAP, visto desde el front principal.",
+      "metaSortKey": 6
+    },
+    {
+      "_id": "req_27",
+      "_type": "request",
+      "parentId": "fld_6",
+      "name": "Listar cargas",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/cargas",
+      "description": "",
+      "metaSortKey": 27,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_28",
+      "_type": "request",
+      "parentId": "fld_6",
+      "name": "Ver carga",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/cargas/{{ _.id_carga }}",
+      "description": "",
+      "metaSortKey": 28,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_29",
+      "_type": "request",
+      "parentId": "fld_6",
+      "name": "Errores de la carga (con número de línea)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/cargas/{{ _.id_carga }}/errores?pagina=0&tamano=50",
+      "description": "",
+      "metaSortKey": 29,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "fld_7",
+      "_type": "request_group",
+      "parentId": "wrk_troletrace",
+      "name": "7. SOAP (sistema externo)",
+      "description": "POST /ws/afluencia con Content-Type text/xml. Credencial en la cabecera del sobre.",
+      "metaSortKey": 7
+    },
+    {
+      "_id": "req_30",
+      "_type": "request",
+      "parentId": "fld_7",
+      "name": "WSDL",
+      "method": "GET",
+      "url": "{{ _.base_url }}/ws/afluencia?wsdl",
+      "description": "",
+      "metaSortKey": 30,
+      "headers": [],
+      "body": {},
+      "authentication": {}
+    },
+    {
+      "_id": "req_31",
+      "_type": "request",
+      "parentId": "fld_7",
+      "name": "EnviarLote (6 filas: 2 válidas, 1 duplicada, 3 rechazadas)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/ws/afluencia",
+      "description": "La respuesta trae insertados, duplicados y rechazados, y cada fila con problema con su número de línea.",
+      "metaSortKey": 31,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "text/xml; charset=utf-8"
+        },
+        {
+          "name": "SOAPAction",
+          "value": "\"urn:troletrace:afluencia:v1/EnviarLote\""
+        }
+      ],
+      "body": {
+        "mimeType": "text/xml",
+        "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:t=\"urn:troletrace:afluencia:v1\">\n  <soap:Header><t:Credencial><t:sistema>{{ _.soap_sistema }}</t:sistema><t:clave>{{ _.soap_clave }}</t:clave></t:Credencial></soap:Header>\n  <soap:Body>\n    <t:EnviarLoteRequest><t:archivo>insomnia.csv</t:archivo><t:totalFilas>6</t:totalFilas><t:numeroLote>1</t:numeroLote><t:ultimo>true</t:ultimo>\n    <t:registros>\n      <t:registro linea=\"2\"><t:codigoParada>TR-01</t:codigoParada><t:fechaHora>2026-11-23T07:00:00</t:fechaHora><t:personasEspera>85</t:personasEspera><t:sentido>SN</t:sentido></t:registro>\n      <t:registro linea=\"3\"><t:codigoParada>TR-02</t:codigoParada><t:fechaHora>2026-11-23T07:00:00</t:fechaHora><t:personasEspera>40</t:personasEspera><t:sentido>SN</t:sentido></t:registro>\n      <t:registro linea=\"4\"><t:codigoParada>TR-01</t:codigoParada><t:fechaHora>2026-11-23T07:00:00</t:fechaHora><t:personasEspera>85</t:personasEspera><t:sentido>SN</t:sentido></t:registro>\n      <t:registro linea=\"5\"><t:codigoParada>TR-99</t:codigoParada><t:fechaHora>2026-11-23T07:05:00</t:fechaHora><t:personasEspera>10</t:personasEspera><t:sentido>SN</t:sentido></t:registro>\n      <t:registro linea=\"6\"><t:codigoParada>TR-03</t:codigoParada><t:fechaHora>2026-11-23T07:05:00</t:fechaHora><t:personasEspera>muchos</t:personasEspera><t:sentido>SN</t:sentido></t:registro>\n      <t:registro linea=\"7\"><t:codigoParada>TR-04</t:codigoParada><t:fechaHora>2026-11-23T07:05:00</t:fechaHora><t:personasEspera>30</t:personasEspera><t:sentido>EO</t:sentido></t:registro>\n    </t:registros></t:EnviarLoteRequest>\n  </soap:Body>\n</soap:Envelope>"
+      },
+      "authentication": {}
+    },
+    {
+      "_id": "req_32",
+      "_type": "request",
+      "parentId": "fld_7",
+      "name": "ConsultarCarga",
+      "method": "POST",
+      "url": "{{ _.base_url }}/ws/afluencia",
+      "description": "",
+      "metaSortKey": 32,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "text/xml; charset=utf-8"
+        },
+        {
+          "name": "SOAPAction",
+          "value": "\"urn:troletrace:afluencia:v1/ConsultarCarga\""
+        }
+      ],
+      "body": {
+        "mimeType": "text/xml",
+        "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:t=\"urn:troletrace:afluencia:v1\">\n  <soap:Header><t:Credencial><t:sistema>{{ _.soap_sistema }}</t:sistema><t:clave>{{ _.soap_clave }}</t:clave></t:Credencial></soap:Header>\n  <soap:Body>\n    <t:ConsultarCargaRequest><t:idCarga>{{ _.id_carga }}</t:idCarga><t:maxErrores>50</t:maxErrores></t:ConsultarCargaRequest>\n  </soap:Body>\n</soap:Envelope>"
+      },
+      "authentication": {}
+    },
+    {
+      "_id": "req_33",
+      "_type": "request",
+      "parentId": "fld_7",
+      "name": "Credencial inválida → SOAP Fault",
+      "method": "POST",
+      "url": "{{ _.base_url }}/ws/afluencia",
+      "description": "",
+      "metaSortKey": 33,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "text/xml; charset=utf-8"
+        },
+        {
+          "name": "SOAPAction",
+          "value": "\"urn:troletrace:afluencia:v1/ConsultarCarga\""
+        }
+      ],
+      "body": {
+        "mimeType": "text/xml",
+        "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:t=\"urn:troletrace:afluencia:v1\">\n  <soap:Header><t:Credencial><t:sistema>{{ _.soap_sistema }}</t:sistema><t:clave>clave-falsa</t:clave></t:Credencial></soap:Header>\n  <soap:Body>\n    <t:ConsultarCargaRequest><t:idCarga>1</t:idCarga></t:ConsultarCargaRequest>\n  </soap:Body>\n</soap:Envelope>"
+      },
+      "authentication": {}
+    },
+    {
+      "_id": "req_34",
+      "_type": "request",
+      "parentId": "fld_7",
+      "name": "Lote mal formado → SOAP Fault LOTE_INVALIDO",
+      "method": "POST",
+      "url": "{{ _.base_url }}/ws/afluencia",
+      "description": "",
+      "metaSortKey": 34,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "text/xml; charset=utf-8"
+        },
+        {
+          "name": "SOAPAction",
+          "value": "\"urn:troletrace:afluencia:v1/EnviarLote\""
+        }
+      ],
+      "body": {
+        "mimeType": "text/xml",
+        "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:t=\"urn:troletrace:afluencia:v1\">\n  <soap:Header><t:Credencial><t:sistema>{{ _.soap_sistema }}</t:sistema><t:clave>{{ _.soap_clave }}</t:clave></t:Credencial></soap:Header>\n  <soap:Body>\n    <t:EnviarLoteRequest><t:numeroLote>1</t:numeroLote><t:ultimo>true</t:ultimo><t:registros></t:registros></t:EnviarLoteRequest>\n  </soap:Body>\n</soap:Envelope>"
+      },
+      "authentication": {}
+    }
+  ]
+}
