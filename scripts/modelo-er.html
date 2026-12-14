@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset="utf-8"><style>body{margin:24px;font-family:system-ui;background:#fff} h1{font-size:20px;color:#00205B;margin:0 0 4px} p{margin:0 0 14px;color:#4A5675;font-size:12px}</style>
+<script src="node_modules/mermaid/dist/mermaid.min.js"></script></head><body>
+<h1>TroleTrace CRM · Modelo entidad-relación</h1><p>16 tablas en tercera forma normal · PK BIGINT IDENTITY · 25 llaves foráneas · generado desde docs/bd.sql (PK clave primaria, FK foránea, UK única)</p>
+<pre class="mermaid" id="d"></pre>
+<script>
+fetch('modelo-er.mmd').then(r=>r.text()).then(async t=>{document.getElementById('d').textContent=t;
+mermaid.initialize({startOnLoad:false, theme:'neutral', er:{fontSize:13, layoutDirection:'TB'}, themeVariables:{fontFamily:'system-ui'}});
+try { const r = await mermaid.render('er', t); document.getElementById('d').outerHTML = '<div id="d">' + r.svg + '</div>' } catch (e) { console.log('ERR ' + e.message) }
+document.body.dataset.listo='1'})
+</script></body></html>

@@ -1,0 +1,243 @@
+erDiagram
+    abordaje {
+        bigint id PK
+        bigint unidad_id FK
+        bigint parada_id FK
+        bigint afluencia_id FK
+        bigint usuario_id FK
+        integer suben
+        integer bajan
+        integer quedan_esperando
+        integer ocupacion_antes
+        integer ocupacion_despues
+        numeric_10_2 tarifa_cobrada
+        varchar_2 sentido
+        timestamptz registrado_en
+    }
+    actividad {
+        timestamptz fecha
+        varchar_400 texto
+        varchar_10 tono
+        varchar_40 usuario
+        bigint usuario_id FK
+        bigint id PK
+    }
+    afluencia {
+        bigint id PK
+        bigint parada_id FK,UK
+        timestamptz registrado_en UK
+        integer personas_espera
+        integer ingresos
+        integer salidas
+        varchar_2 sentido
+        varchar_12 fuente UK
+        bigint simulacion_id FK
+        timestamptz creado_en
+        timestamptz actualizado_en
+        bigint carga_id FK
+        bigint lectura_clima_id FK
+        smallint minuto_quito
+    }
+    alerta {
+        bigint id PK
+        bigint parada_id FK
+        varchar_8 nivel
+        varchar_300 mensaje
+        integer ocupacion_pct
+        boolean atendida
+        timestamptz atendida_en
+        timestamptz creado_en
+        timestamptz actualizado_en
+        bigint afluencia_id FK
+        bigint carga_id FK
+    }
+    aviso {
+        bigint id PK
+        bigint usuario_id FK
+        bigint parada_id FK
+        integer umbral_pct
+        varchar_5 hora_desde
+        varchar_5 hora_hasta
+        boolean activo
+        timestamptz ultimo_envio
+        timestamptz creado_en
+        timestamptz actualizado_en
+    }
+    carga_datos {
+        bigint id PK
+        varchar_16 tipo
+        integer solicitados
+        integer procesados
+        integer guardados
+        integer rechazados
+        integer porcentaje_errores
+        varchar_12 estado
+        varchar_500 mensaje
+        bigint duracion_ms
+        bigint usuario_id FK
+        timestamptz iniciado_en
+        timestamptz terminado_en
+        timestamptz creado_en
+        timestamptz actualizado_en
+        integer duplicados
+        bigint sistema_externo_id FK
+        varchar_120 archivo
+        integer tamano_lote
+        integer lotes
+    }
+    carga_error {
+        bigint id PK
+        bigint carga_id FK
+        integer fila
+        varchar_20 codigo_parada
+        bigint parada_id FK
+        varchar_40 codigo
+        varchar_300 mensaje
+        timestamptz creado_en
+    }
+    lectura_clima {
+        bigint id PK
+        timestamptz registrado_en
+        double temperatura
+        double precipitacion
+        integer probabilidad_lluvia
+        integer codigo_tiempo
+        varchar_60 descripcion
+        varchar_40 fuente
+        timestamptz creado_en
+        timestamptz actualizado_en
+    }
+    parada {
+        bigint id PK
+        varchar_12 codigo UK
+        varchar_80 nombre
+        varchar_12 tipo
+        integer orden
+        double latitud
+        double longitud
+        double km_desde_labrador
+        integer capacidad
+        varchar_10 sector
+        varchar_160 conexiones
+        boolean activa
+        timestamptz creado_en
+        timestamptz actualizado_en
+    }
+    parada_favorita {
+        bigint id PK
+        bigint usuario_id FK,UK
+        bigint parada_id FK,UK
+        varchar_40 alias
+        timestamptz creado_en
+        timestamptz actualizado_en
+    }
+    prueba_estres {
+        bigint carga_id FK,UK
+        integer concurrencia
+        integer peticiones_ok
+        integer peticiones_fallidas
+        bigint duracion_ms
+        numeric_10_2 peticiones_por_seg
+        numeric_10_2 latencia_promedio_ms
+        numeric_10_2 latencia_p50_ms
+        numeric_10_2 latencia_p95_ms
+        numeric_10_2 latencia_p99_ms
+        numeric_10_2 latencia_max_ms
+        numeric_10_3 servidor_promedio_ms
+        varchar_300 errores_http
+        integer verificados_bd
+        integer dias_cubiertos
+        integer paradas_cubiertas
+        timestamptz creado_en
+        bigint id PK
+    }
+    ruta {
+        bigint id PK
+        varchar_10 codigo UK
+        varchar_80 nombre
+        varchar_250 descripcion
+        bigint parada_origen_id FK
+        bigint parada_destino_id FK
+        varchar_9 color
+        integer frecuencia_min
+        time hora_inicio
+        time hora_fin
+        double velocidad_kmh
+        boolean activa
+        timestamptz creado_en
+        timestamptz actualizado_en
+        numeric_10_2 tarifa
+    }
+    simulacion {
+        bigint id PK
+        varchar_100 nombre
+        integer cantidad
+        bigint semilla
+        date fecha_base
+        double factor_lluvia
+        varchar_12 estado
+        integer registros_generados
+        bigint duracion_ms
+        timestamptz creado_en
+        timestamptz actualizado_en
+    }
+    sistema_externo {
+        bigint id PK
+        varchar_40 codigo UK
+        varchar_120 nombre
+        varchar_100 clave_hash
+        boolean activo
+        timestamptz creado_en
+    }
+    unidad {
+        bigint id PK
+        varchar_12 codigo UK
+        varchar_80 modelo
+        integer capacidad
+        varchar_16 estado
+        bigint ruta_id FK
+        bigint parada_actual_id FK
+        integer ocupacion
+        integer anio
+        timestamptz creado_en
+        timestamptz actualizado_en
+    }
+    usuario {
+        bigint id PK
+        varchar_40 username UK
+        varchar_100 password_hash
+        varchar_120 nombre_completo
+        varchar_120 correo UK
+        varchar_20 rol
+        boolean activo
+        integer intentos_fallidos
+        timestamptz bloqueado_hasta
+        timestamptz ultimo_acceso
+        timestamptz creado_en
+        timestamptz actualizado_en
+    }
+    afluencia |o--o{ abordaje : "afluencia_id"
+    parada ||--o{ abordaje : "parada_id"
+    unidad ||--o{ abordaje : "unidad_id"
+    usuario |o--o{ abordaje : "usuario_id"
+    usuario |o--o{ actividad : "usuario_id"
+    carga_datos |o--o{ afluencia : "carga_id"
+    lectura_clima |o--o{ afluencia : "lectura_clima_id"
+    parada ||--o| afluencia : "parada_id"
+    simulacion |o--o{ afluencia : "simulacion_id"
+    afluencia |o--o{ alerta : "afluencia_id"
+    carga_datos |o--o{ alerta : "carga_id"
+    parada ||--o{ alerta : "parada_id"
+    parada ||--o{ aviso : "parada_id"
+    usuario ||--o{ aviso : "usuario_id"
+    sistema_externo |o--o{ carga_datos : "sistema_externo_id"
+    usuario |o--o{ carga_datos : "usuario_id"
+    carga_datos ||--o{ carga_error : "carga_id"
+    parada |o--o{ carga_error : "parada_id"
+    parada ||--o| parada_favorita : "parada_id"
+    usuario ||--o| parada_favorita : "usuario_id"
+    carga_datos ||--o| prueba_estres : "carga_id"
+    parada ||--o{ ruta : "parada_destino_id"
+    parada ||--o{ ruta : "parada_origen_id"
+    parada |o--o{ unidad : "parada_actual_id"
+    ruta |o--o{ unidad : "ruta_id"
