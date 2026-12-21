@@ -9,7 +9,9 @@ items = [{'_id': WS, '_type': 'workspace', 'name': 'TroleTrace CRM (LP2)', 'scop
 items.append({'_id': 'env_base', '_type': 'environment', 'parentId': WS, 'name': 'Base', 'data': {
     'base_url': 'http://localhost:8080', 'admin_user': 'admin', 'admin_password': 'Admin123!',
     'usuario_user': 'usuario', 'usuario_password': 'Usuario123!',
-    'soap_sistema': 'EPMTPQ-CONTADORES', 'soap_clave': 'Contadores-Dev-2026', 'id_carga': '1'}})
+    'soap_sistema': 'EPMTPQ-CONTADORES', 'soap_clave': 'Contadores-Dev-2026', 'id_carga': '1',
+    'token_usuario': '', 'token_rol_cambiado': ''}})
+SCRIPT_ROL = (pathlib.Path(__file__).resolve().parent / 'insomnia-rol-cambiado.js').read_text(encoding='utf-8')
 
 def token(req):
     ruta = base64.b64encode(b'$.data.token').decode()
@@ -24,7 +26,7 @@ def carpeta(nombre, desc=''):
     items.append({'_id': fid, '_type': 'request_group', 'parentId': WS, 'name': nombre, 'description': desc})
     return fid
 
-def req(fid, nombre, metodo, url, cuerpo=None, auth=TOKEN_ADMIN, rid=None, desc='', xml=False, accion=None):
+def req(fid, nombre, metodo, url, cuerpo=None, auth=TOKEN_ADMIN, rid=None, desc='', xml=False, accion=None, despues=None):
     orden[0] += 1
     r = {'_id': rid or f'req_{orden[0]}', '_type': 'request', 'parentId': fid, 'name': nombre, 'method': metodo,
          'url': '{{ _.base_url }}' + url, 'description': desc, 'metaSortKey': orden[0], 'headers': [], 'body': {},
@@ -36,16 +38,25 @@ def req(fid, nombre, metodo, url, cuerpo=None, auth=TOKEN_ADMIN, rid=None, desc=
     elif cuerpo is not None:
         r['body'] = {'mimeType': 'application/json', 'text': json.dumps(cuerpo, ensure_ascii=False, indent=2)}
         r['headers'] = [{'name': 'Content-Type', 'value': 'application/json'}]
+    if despues:
+        r['afterResponseScript'] = despues
     items.append(r)
 
 f = carpeta('1. Seguridad (JWT)', '401 sin token o token alterado, 403 por rol.')
 req(f, 'Login admin', 'POST', '/api/v1/auth/login', {'username': '{{ _.admin_user }}', 'password': '{{ _.admin_password }}'}, auth=None, rid='req_login_admin')
-req(f, 'Login usuario', 'POST', '/api/v1/auth/login', {'username': '{{ _.usuario_user }}', 'password': '{{ _.usuario_password }}'}, auth=None, rid='req_login_usuario')
+req(f, 'Login usuario', 'POST', '/api/v1/auth/login', {'username': '{{ _.usuario_user }}', 'password': '{{ _.usuario_password }}'}, auth=None, rid='req_login_usuario',
+    despues=SCRIPT_ROL, desc='Al responder, su script guarda token_usuario y token_rol_cambiado (el mismo token con "rol":"ADMIN" y la firma vieja). Mira la consola del script.')
 req(f, 'Login con clave mala → 401', 'POST', '/api/v1/auth/login', {'username': 'admin', 'password': 'equivocada'}, auth=None)
 req(f, 'Mi sesión (GET /auth/me)', 'GET', '/api/v1/auth/me')
 req(f, 'Sin token → 401', 'GET', '/api/v1/paradas', auth=None)
 req(f, 'Token alterado → 401', 'GET', '/api/v1/paradas', auth='eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZG1pbiIsInJvbCI6IkFETUlOIn0.firma-falsa')
-req(f, 'Rol USUARIO en /usuarios → 403', 'GET', '/api/v1/usuarios', auth=TOKEN_USUARIO)
+req(f, 'Rol USUARIO en /usuarios → 403', 'GET', '/api/v1/usuarios', auth=TOKEN_USUARIO,
+    desc='Token válido de la cuenta usuario: el servidor confía en él y lee su rol. USUARIO no alcanza para /usuarios → 403.')
+req(f, 'Rol cambiado a ADMIN dentro del token → 401', 'GET', '/api/v1/usuarios', auth='{{ _.token_rol_cambiado }}',
+    desc='Corre antes «Login usuario». Es el token de la cuenta usuario con "rol":"USUARIO" cambiado a "rol":"ADMIN" en la carga y la firma original. '
+         'El servidor recalcula HMAC-SHA256(cabecera.carga) con TROLETRACE_JWT_SECRET, no coincide con la firma → 401 TOKEN_INVALIDO '
+         '"La firma no coincide: el token fue alterado" (JwtService.verificar). Para hacerlo a mano: copia token_usuario, pégalo en jwt.io, '
+         'cambia el rol y pega el resultado en Auth › Bearer.')
 req(f, '¿Usuario disponible? (validación asíncrona)', 'GET', '/api/v1/auth/disponible?username=admin', auth=None)
 
 f = carpeta('2. Paradas (CRUD)', '201 + Location, 400 con errores por campo, 404, 204.')

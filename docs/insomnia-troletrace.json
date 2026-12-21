@@ -23,7 +23,9 @@
         "usuario_password": "Usuario123!",
         "soap_sistema": "EPMTPQ-CONTADORES",
         "soap_clave": "Contadores-Dev-2026",
-        "id_carga": "1"
+        "id_carga": "1",
+        "token_usuario": "",
+        "token_rol_cambiado": ""
       }
     },
     {
@@ -62,7 +64,7 @@
       "name": "Login usuario",
       "method": "POST",
       "url": "{{ _.base_url }}/api/v1/auth/login",
-      "description": "",
+      "description": "Al responder, su script guarda token_usuario y token_rol_cambiado (el mismo token con \"rol\":\"ADMIN\" y la firma vieja). Mira la consola del script.",
       "metaSortKey": 2,
       "headers": [
         {
@@ -74,7 +76,8 @@
         "mimeType": "application/json",
         "text": "{\n  \"username\": \"{{ _.usuario_user }}\",\n  \"password\": \"{{ _.usuario_password }}\"\n}"
       },
-      "authentication": {}
+      "authentication": {},
+      "afterResponseScript": "// Script \"después de la respuesta\" de la petición «Login usuario» de Insomnia.\n// Toma el token que devolvió el login, cambia \"rol\":\"USUARIO\" por \"rol\":\"ADMIN\" en la carga (payload)\n// y deja la firma original. Guarda los dos en el entorno:\n//   token_usuario       → el token tal como lo firmó el servidor\n//   token_rol_cambiado  → el mismo token con el rol cambiado (la firma ya no corresponde)\n// Lo usa la petición «Rol cambiado a ADMIN dentro del token → 401».\n// generar-coleccion-insomnia.py copia este archivo dentro de docs/insomnia-troletrace.json.\n\nconst ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';\n\n// Base64URL → bytes (sin depender de Buffer ni atob, que no siempre existen en el sandbox)\nfunction decodificar(texto) {\n  const bytes = [];\n  let acumulado = 0;\n  let bits = 0;\n  for (const c of texto.replace(/=+$/, '')) {\n    const v = ABC.indexOf(c.replace('+', '-').replace('/', '_'));\n    if (v < 0) throw new Error('El token no es Base64URL');\n    acumulado = (acumulado << 6) | v;\n    bits += 6;\n    if (bits >= 8) {\n      bits -= 8;\n      bytes.push((acumulado >> bits) & 0xff);\n    }\n  }\n  return bytes;\n}\n\n// bytes → Base64URL sin relleno, como en un JWT\nfunction codificar(bytes) {\n  let salida = '';\n  for (let i = 0; i < bytes.length; i += 3) {\n    const n = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);\n    const cuantos = Math.min(3, bytes.length - i) + 1;\n    for (let j = 0; j < cuantos; j++) salida += ABC[(n >> (18 - 6 * j)) & 63];\n  }\n  return salida;\n}\n\n// Reemplaza una secuencia de bytes ASCII por otra (el nombre del usuario puede tener tildes: se respeta su UTF-8)\nfunction reemplazar(bytes, buscar, poner) {\n  const b = [...buscar].map((c) => c.charCodeAt(0));\n  for (let i = 0; i + b.length <= bytes.length; i++) {\n    if (b.every((x, k) => bytes[i + k] === x)) {\n      return [...bytes.slice(0, i), ...[...poner].map((c) => c.charCodeAt(0)), ...bytes.slice(i + b.length)];\n    }\n  }\n  return null;\n}\n\nfunction cambiarRol(token) {\n  const [cabecera, carga, firma] = token.split('.');\n  const cambiada = reemplazar(decodificar(carga), '\"rol\":\"USUARIO\"', '\"rol\":\"ADMIN\"');\n  if (!cambiada) throw new Error('El token no trae \"rol\":\"USUARIO\": inicia sesión con la cuenta usuario');\n  return [cabecera, codificar(cambiada), firma].join('.');\n}\n\nif (typeof insomnia !== 'undefined') {\n  const token = insomnia.response.json()?.data?.token;\n  if (token) {\n    const alterado = cambiarRol(token);\n    insomnia.environment.set('token_usuario', token);\n    insomnia.environment.set('token_rol_cambiado', alterado);\n    console.log('Carga original:  ' + token.split('.')[1]);\n    console.log('Carga cambiada:  ' + alterado.split('.')[1] + '   (misma firma)');\n  }\n} else if (typeof module !== 'undefined') {\n  module.exports = { cambiarRol, decodificar, codificar };\n}\n"
     },
     {
       "_id": "req_3",
@@ -149,7 +152,7 @@
       "name": "Rol USUARIO en /usuarios → 403",
       "method": "GET",
       "url": "{{ _.base_url }}/api/v1/usuarios",
-      "description": "",
+      "description": "Token válido de la cuenta usuario: el servidor confía en él y lee su rol. USUARIO no alcanza para /usuarios → 403.",
       "metaSortKey": 7,
       "headers": [],
       "body": {},
@@ -162,11 +165,27 @@
       "_id": "req_8",
       "_type": "request",
       "parentId": "fld_1",
+      "name": "Rol cambiado a ADMIN dentro del token → 401",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/usuarios",
+      "description": "Corre antes «Login usuario». Es el token de la cuenta usuario con \"rol\":\"USUARIO\" cambiado a \"rol\":\"ADMIN\" en la carga y la firma original. El servidor recalcula HMAC-SHA256(cabecera.carga) con TROLETRACE_JWT_SECRET, no coincide con la firma → 401 TOKEN_INVALIDO \"La firma no coincide: el token fue alterado\" (JwtService.verificar). Para hacerlo a mano: copia token_usuario, pégalo en jwt.io, cambia el rol y pega el resultado en Auth › Bearer.",
+      "metaSortKey": 8,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_rol_cambiado }}"
+      }
+    },
+    {
+      "_id": "req_9",
+      "_type": "request",
+      "parentId": "fld_1",
       "name": "¿Usuario disponible? (validación asíncrona)",
       "method": "GET",
       "url": "{{ _.base_url }}/api/v1/auth/disponible?username=admin",
       "description": "",
-      "metaSortKey": 8,
+      "metaSortKey": 9,
       "headers": [],
       "body": {},
       "authentication": {}
@@ -180,28 +199,12 @@
       "metaSortKey": 2
     },
     {
-      "_id": "req_9",
+      "_id": "req_10",
       "_type": "request",
       "parentId": "fld_2",
       "name": "Listar paradas",
       "method": "GET",
       "url": "{{ _.base_url }}/api/v1/paradas",
-      "description": "",
-      "metaSortKey": 9,
-      "headers": [],
-      "body": {},
-      "authentication": {
-        "type": "bearer",
-        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
-      }
-    },
-    {
-      "_id": "req_10",
-      "_type": "request",
-      "parentId": "fld_2",
-      "name": "Ver parada 1",
-      "method": "GET",
-      "url": "{{ _.base_url }}/api/v1/paradas/1",
       "description": "",
       "metaSortKey": 10,
       "headers": [],
@@ -215,9 +218,9 @@
       "_id": "req_11",
       "_type": "request",
       "parentId": "fld_2",
-      "name": "Ver parada que no existe → 404",
+      "name": "Ver parada 1",
       "method": "GET",
-      "url": "{{ _.base_url }}/api/v1/paradas/99999",
+      "url": "{{ _.base_url }}/api/v1/paradas/1",
       "description": "",
       "metaSortKey": 11,
       "headers": [],
@@ -231,21 +234,13 @@
       "_id": "req_12",
       "_type": "request",
       "parentId": "fld_2",
-      "name": "Crear parada → 201 + Location",
-      "method": "POST",
-      "url": "{{ _.base_url }}/api/v1/paradas",
+      "name": "Ver parada que no existe → 404",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/paradas/99999",
       "description": "",
       "metaSortKey": 12,
-      "headers": [
-        {
-          "name": "Content-Type",
-          "value": "application/json"
-        }
-      ],
-      "body": {
-        "mimeType": "application/json",
-        "text": "{\n  \"codigo\": \"TR-90\",\n  \"nombre\": \"Parada de prueba\",\n  \"tipo\": \"PARADA\",\n  \"orden\": 90,\n  \"latitud\": -0.2201,\n  \"longitud\": -78.5123,\n  \"kmDesdeLabrador\": 9.5,\n  \"capacidad\": 120,\n  \"sector\": \"CENTRO\",\n  \"activa\": true\n}"
-      },
+      "headers": [],
+      "body": {},
       "authentication": {
         "type": "bearer",
         "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
@@ -255,7 +250,7 @@
       "_id": "req_13",
       "_type": "request",
       "parentId": "fld_2",
-      "name": "Crear parada repetida → 409",
+      "name": "Crear parada → 201 + Location",
       "method": "POST",
       "url": "{{ _.base_url }}/api/v1/paradas",
       "description": "",
@@ -279,11 +274,35 @@
       "_id": "req_14",
       "_type": "request",
       "parentId": "fld_2",
-      "name": "Crear parada inválida → 400 (campos)",
+      "name": "Crear parada repetida → 409",
       "method": "POST",
       "url": "{{ _.base_url }}/api/v1/paradas",
       "description": "",
       "metaSortKey": 14,
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"codigo\": \"TR-90\",\n  \"nombre\": \"Parada de prueba\",\n  \"tipo\": \"PARADA\",\n  \"orden\": 90,\n  \"latitud\": -0.2201,\n  \"longitud\": -78.5123,\n  \"kmDesdeLabrador\": 9.5,\n  \"capacidad\": 120,\n  \"sector\": \"CENTRO\",\n  \"activa\": true\n}"
+      },
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_15",
+      "_type": "request",
+      "parentId": "fld_2",
+      "name": "Crear parada inválida → 400 (campos)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/v1/paradas",
+      "description": "",
+      "metaSortKey": 15,
       "headers": [
         {
           "name": "Content-Type",
@@ -300,14 +319,14 @@
       }
     },
     {
-      "_id": "req_15",
+      "_id": "req_16",
       "_type": "request",
       "parentId": "fld_2",
       "name": "Editar parada",
       "method": "PUT",
       "url": "{{ _.base_url }}/api/v1/paradas/1",
       "description": "Copia el cuerpo de «Ver parada 1» y cambia la capacidad.",
-      "metaSortKey": 15,
+      "metaSortKey": 16,
       "headers": [],
       "body": {},
       "authentication": {
@@ -316,14 +335,14 @@
       }
     },
     {
-      "_id": "req_16",
+      "_id": "req_17",
       "_type": "request",
       "parentId": "fld_2",
       "name": "Borrar parada → 204",
       "method": "DELETE",
       "url": "{{ _.base_url }}/api/v1/paradas/36",
       "description": "",
-      "metaSortKey": 16,
+      "metaSortKey": 17,
       "headers": [],
       "body": {},
       "authentication": {
@@ -340,14 +359,14 @@
       "metaSortKey": 3
     },
     {
-      "_id": "req_17",
+      "_id": "req_18",
       "_type": "request",
       "parentId": "fld_3",
       "name": "Listar rutas",
       "method": "GET",
       "url": "{{ _.base_url }}/api/v1/rutas",
       "description": "",
-      "metaSortKey": 17,
+      "metaSortKey": 18,
       "headers": [],
       "body": {},
       "authentication": {
@@ -356,14 +375,14 @@
       }
     },
     {
-      "_id": "req_18",
+      "_id": "req_19",
       "_type": "request",
       "parentId": "fld_3",
       "name": "Crear ruta con horario al revés → 400",
       "method": "POST",
       "url": "{{ _.base_url }}/api/v1/rutas",
       "description": "",
-      "metaSortKey": 18,
+      "metaSortKey": 19,
       "headers": [
         {
           "name": "Content-Type",
@@ -380,14 +399,14 @@
       }
     },
     {
-      "_id": "req_19",
+      "_id": "req_20",
       "_type": "request",
       "parentId": "fld_3",
       "name": "Listar unidades",
       "method": "GET",
       "url": "{{ _.base_url }}/api/v1/unidades",
       "description": "",
-      "metaSortKey": 19,
+      "metaSortKey": 20,
       "headers": [],
       "body": {},
       "authentication": {
@@ -396,14 +415,14 @@
       }
     },
     {
-      "_id": "req_20",
+      "_id": "req_21",
       "_type": "request",
       "parentId": "fld_3",
       "name": "Crear unidad con ocupación > capacidad → 400",
       "method": "POST",
       "url": "{{ _.base_url }}/api/v1/unidades",
       "description": "",
-      "metaSortKey": 20,
+      "metaSortKey": 21,
       "headers": [
         {
           "name": "Content-Type",
@@ -428,14 +447,14 @@
       "metaSortKey": 4
     },
     {
-      "_id": "req_21",
+      "_id": "req_22",
       "_type": "request",
       "parentId": "fld_4",
       "name": "Página 0, 20 filas",
       "method": "GET",
       "url": "{{ _.base_url }}/api/v1/afluencias?pagina=0&tamano=20",
       "description": "Total en la cabecera X-Total-Count.",
-      "metaSortKey": 21,
+      "metaSortKey": 22,
       "headers": [],
       "body": {},
       "authentication": {
@@ -444,14 +463,14 @@
       }
     },
     {
-      "_id": "req_22",
+      "_id": "req_23",
       "_type": "request",
       "parentId": "fld_4",
       "name": "Filtrar por parada y fuente SOAP",
       "method": "GET",
       "url": "{{ _.base_url }}/api/v1/afluencias?paradaId=28&fuente=SOAP&pagina=0&tamano=20",
       "description": "",
-      "metaSortKey": 22,
+      "metaSortKey": 23,
       "headers": [],
       "body": {},
       "authentication": {
@@ -468,14 +487,14 @@
       "metaSortKey": 5
     },
     {
-      "_id": "req_23",
+      "_id": "req_24",
       "_type": "request",
       "parentId": "fld_5",
       "name": "Registrar abordaje → 201",
       "method": "POST",
       "url": "{{ _.base_url }}/api/v1/abordajes",
       "description": "",
-      "metaSortKey": 23,
+      "metaSortKey": 24,
       "headers": [
         {
           "name": "Content-Type",
@@ -492,14 +511,14 @@
       }
     },
     {
-      "_id": "req_24",
+      "_id": "req_25",
       "_type": "request",
       "parentId": "fld_5",
       "name": "Abordaje que excede la capacidad → 409 (rollback)",
       "method": "POST",
       "url": "{{ _.base_url }}/api/v1/abordajes",
       "description": "",
-      "metaSortKey": 24,
+      "metaSortKey": 25,
       "headers": [
         {
           "name": "Content-Type",
@@ -516,14 +535,14 @@
       }
     },
     {
-      "_id": "req_25",
+      "_id": "req_26",
       "_type": "request",
       "parentId": "fld_5",
       "name": "Abordaje sin movimiento → 400 (validación cruzada)",
       "method": "POST",
       "url": "{{ _.base_url }}/api/v1/abordajes",
       "description": "",
-      "metaSortKey": 25,
+      "metaSortKey": 26,
       "headers": [
         {
           "name": "Content-Type",
@@ -540,14 +559,14 @@
       }
     },
     {
-      "_id": "req_26",
+      "_id": "req_27",
       "_type": "request",
       "parentId": "fld_5",
       "name": "Listar abordajes",
       "method": "GET",
       "url": "{{ _.base_url }}/api/v1/abordajes?pagina=0&tamano=20",
       "description": "",
-      "metaSortKey": 26,
+      "metaSortKey": 27,
       "headers": [],
       "body": {},
       "authentication": {
@@ -564,28 +583,12 @@
       "metaSortKey": 6
     },
     {
-      "_id": "req_27",
+      "_id": "req_28",
       "_type": "request",
       "parentId": "fld_6",
       "name": "Listar cargas",
       "method": "GET",
       "url": "{{ _.base_url }}/api/v1/cargas",
-      "description": "",
-      "metaSortKey": 27,
-      "headers": [],
-      "body": {},
-      "authentication": {
-        "type": "bearer",
-        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
-      }
-    },
-    {
-      "_id": "req_28",
-      "_type": "request",
-      "parentId": "fld_6",
-      "name": "Ver carga",
-      "method": "GET",
-      "url": "{{ _.base_url }}/api/v1/cargas/{{ _.id_carga }}",
       "description": "",
       "metaSortKey": 28,
       "headers": [],
@@ -599,11 +602,27 @@
       "_id": "req_29",
       "_type": "request",
       "parentId": "fld_6",
+      "name": "Ver carga",
+      "method": "GET",
+      "url": "{{ _.base_url }}/api/v1/cargas/{{ _.id_carga }}",
+      "description": "",
+      "metaSortKey": 29,
+      "headers": [],
+      "body": {},
+      "authentication": {
+        "type": "bearer",
+        "token": "{% response 'body', 'req_login_admin', 'b64::JC5kYXRhLnRva2Vu::46b', 'when-expired', 3600 %}"
+      }
+    },
+    {
+      "_id": "req_30",
+      "_type": "request",
+      "parentId": "fld_6",
       "name": "Errores de la carga (con número de línea)",
       "method": "GET",
       "url": "{{ _.base_url }}/api/v1/cargas/{{ _.id_carga }}/errores?pagina=0&tamano=50",
       "description": "",
-      "metaSortKey": 29,
+      "metaSortKey": 30,
       "headers": [],
       "body": {},
       "authentication": {
@@ -620,27 +639,27 @@
       "metaSortKey": 7
     },
     {
-      "_id": "req_30",
+      "_id": "req_31",
       "_type": "request",
       "parentId": "fld_7",
       "name": "WSDL",
       "method": "GET",
       "url": "{{ _.base_url }}/ws/afluencia?wsdl",
       "description": "",
-      "metaSortKey": 30,
+      "metaSortKey": 31,
       "headers": [],
       "body": {},
       "authentication": {}
     },
     {
-      "_id": "req_31",
+      "_id": "req_32",
       "_type": "request",
       "parentId": "fld_7",
       "name": "EnviarLote (6 filas: 2 válidas, 1 duplicada, 3 rechazadas)",
       "method": "POST",
       "url": "{{ _.base_url }}/ws/afluencia",
       "description": "La respuesta trae insertados, duplicados y rechazados, y cada fila con problema con su número de línea.",
-      "metaSortKey": 31,
+      "metaSortKey": 32,
       "headers": [
         {
           "name": "Content-Type",
@@ -658,14 +677,14 @@
       "authentication": {}
     },
     {
-      "_id": "req_32",
+      "_id": "req_33",
       "_type": "request",
       "parentId": "fld_7",
       "name": "ConsultarCarga",
       "method": "POST",
       "url": "{{ _.base_url }}/ws/afluencia",
       "description": "",
-      "metaSortKey": 32,
+      "metaSortKey": 33,
       "headers": [
         {
           "name": "Content-Type",
@@ -683,14 +702,14 @@
       "authentication": {}
     },
     {
-      "_id": "req_33",
+      "_id": "req_34",
       "_type": "request",
       "parentId": "fld_7",
       "name": "Credencial inválida → SOAP Fault",
       "method": "POST",
       "url": "{{ _.base_url }}/ws/afluencia",
       "description": "",
-      "metaSortKey": 33,
+      "metaSortKey": 34,
       "headers": [
         {
           "name": "Content-Type",
@@ -708,14 +727,14 @@
       "authentication": {}
     },
     {
-      "_id": "req_34",
+      "_id": "req_35",
       "_type": "request",
       "parentId": "fld_7",
       "name": "Lote mal formado → SOAP Fault LOTE_INVALIDO",
       "method": "POST",
       "url": "{{ _.base_url }}/ws/afluencia",
       "description": "",
-      "metaSortKey": 34,
+      "metaSortKey": 35,
       "headers": [
         {
           "name": "Content-Type",
